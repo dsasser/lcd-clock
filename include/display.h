@@ -39,8 +39,8 @@ class LGFX : public lgfx::LGFX_Device {
       cfg.offset_y = 0;
       cfg.offset_rotation = 0;
       cfg.readable = true;
-      // Bring-up: if the boot color bars show the wrong colors, flip these.
-      // Red and blue swapped -> rgb_order. Colors look like a photo negative -> invert.
+      // Verified 2026-10-21 against the vendor demo: these defaults give true colors.
+      // (Wrong colors turned out to be uint32_t color constants in main.cpp.)
       cfg.invert = false;
       cfg.rgb_order = false;
       cfg.dlen_16bit = false;
@@ -77,4 +77,8 @@ class LGFX : public lgfx::LGFX_Device {
     }
     setPanel(&_panel);
   }
+
+  // For the color diagnostic (src/diag_colors.cpp), which changes settings at runtime.
+  lgfx::Panel_ST7796& panel() { return _panel; }
+  lgfx::Bus_SPI& bus() { return _bus; }
 };

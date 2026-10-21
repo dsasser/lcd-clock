@@ -70,17 +70,20 @@ constexpr int W = 480, H = 320;  // landscape
 constexpr int TIME_Y = 60, TIME_H = 130;
 // 0x7BEF in RGB565 is red 15/31, green 31/63, blue 15/31: about half of each,
 // which is a mid grey.
-constexpr uint32_t BG = TFT_BLACK, FG = TFT_WHITE, DIM = 0x7BEF;  // 0x7BEF = mid grey
+// uint16_t, not uint32_t: LovyanGFX reads a color's C++ type as its format.
+// uint16_t = RGB565, uint32_t = RGB888. As uint32_t, TFT_RED (0xF800) became
+// RGB888 0x00F800, which is green.
+constexpr uint16_t BG = TFT_BLACK, FG = TFT_WHITE, DIM = 0x7BEF;  // 0x7BEF = mid grey
 
 // Called by the SNTP task when a sync lands. Keep it tiny: just raise a flag.
 // Drawing or touching the RTC here could collide with loop() doing the same.
 static void onNtpSync(struct timeval*) { ntpJustSynced = true; }
 
 // Bring-up check: three full-height bars, red / green / blue, left to right.
-// If the colors come out wrong, the panel settings in display.h are wrong
-// (red and blue swapped -> rgb_order; negative-looking -> invert).
+// If the colors come out wrong, check the color constants are uint16_t first
+// (see BG above), then the panel settings in display.h.
 static void colorTest() {
-  const struct { uint32_t c; const char* name; } bars[] = {
+  const struct { uint16_t c; const char* name; } bars[] = {  // uint16_t = RGB565, see BG above
       {TFT_RED, "RED"}, {TFT_GREEN, "GREEN"}, {TFT_BLUE, "BLUE"}};
   // FreeSansBold18pt7b: the FreeSans Bold typeface at 18 point. "7b" means it
   // only contains 7-bit ASCII characters (no accents), which keeps it small.
@@ -179,7 +182,11 @@ static void drawDateAndStatus(const tm* t) {
     lcd.setFont(&fonts::FreeSansBold18pt7b);
     lcd.setTextColor(FG);  // one color = transparent background; the fillRect above did the erasing
     lcd.drawString(line, W / 2, TIME_Y + TIME_H + 30);  // 30 px below the time band
-    strftime(line, sizeof line, "%B %-d, %Y", t);  // e.g. "October 21, 2026"
+    // "%-d" (day without a leading zero) is a glibc extension the ESP32's newlib
+    // doesn't support; it printed "October y". Build the day number by hand.
+    char month[12];
+    strftime(month, sizeof month, "%B", t);
+    snprintf(line, sizeof line, "%s %d, %d", month, t->tm_mday, t->tm_year + 1900);  // e.g. "October 21, 2026"
     lcd.setFont(&fonts::FreeSans12pt7b);
     lcd.drawString(line, W / 2, TIME_Y + TIME_H + 72);
     if (!CLOCK_24H) {
