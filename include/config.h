@@ -22,3 +22,9 @@ constexpr bool CLOCK_24H = false;
 // ---- Display
 constexpr uint8_t BRIGHTNESS = 200;      // 0-255 backlight PWM
 constexpr bool SHOW_COLOR_TEST = true;   // bring-up: R/G/B bars for 2 s at boot
+
+// ---- Touch
+// From the touch-cal target (2026-10-25), done in rotation 1 (landscape).
+// Re-run it if touches land off target: pio run -e touch-cal -t upload
+// Touches right at the border can read a few pixels past the edge; clamp them.
+constexpr uint16_t TOUCH_CAL[8] = {552, 3777, 402, 331, 3566, 3754, 3576, 346};

@@ -226,6 +226,9 @@ void setup() {
   // is set by PWM: switching the backlight on and off very fast, where 0-255
   // is the fraction of time it's on.
   lcd.setBrightness(BRIGHTNESS);
+  // Map the touch panel's raw readings to screen pixels. The values came from
+  // tapping four corner markers once (touch-cal target), in this same rotation.
+  lcd.setTouchCalibrate(const_cast<uint16_t*>(TOUCH_CAL));
   if (SHOW_COLOR_TEST) colorTest();
   lcd.fillScreen(BG);
 
