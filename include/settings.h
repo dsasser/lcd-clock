@@ -24,9 +24,17 @@ struct Force {
   time_t until;  // UTC seconds
 };
 
+// Birthday reveal controls from the page. play/arm are counters: the clock acts
+// once each time one moves past the last value it handled (reveal.cpp).
+struct RevealSettings {
+  bool enabled;  // automatic plays (first power-on, each birthday)
+  uint32_t play, arm;
+};
+
 namespace settings {
 
 extern Brightness brightness;
+extern RevealSettings reveal;
 extern Force force;
 extern uint32_t version;  // settings version last applied (0 = built-in defaults)
 

@@ -13,6 +13,7 @@ namespace settings {
 Brightness brightness = {BRIGHT_DAY,         BRIGHT_WIND_DOWN,    BRIGHT_BEDTIME,
                          BRIGHT_STAY_IN_BED, BRIGHT_OK_TO_GET_UP, BRIGHT_TAP};
 Force force = {false, Mode::Day, 0};
+RevealSettings reveal = {true, 0, 0};
 uint32_t version = 0;
 
 constexpr uint32_t POLL_MS = 60 * 1000;
@@ -86,6 +87,9 @@ static bool apply(const String& json) {
   if (!doc["force"].isNull() && modeFromKey(doc["force"]["mode"], m)) {
     force = {true, m, (time_t)(doc["force"]["until"] | 0)};
   }
+
+  JsonVariantConst r = doc["reveal"];
+  reveal = {r["enabled"] | true, r["play"] | 0u, r["arm"] | 0u};
 
   version = doc["version"] | 0;
   return true;

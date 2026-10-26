@@ -40,8 +40,10 @@
 
 #include "config.h"
 #include "display.h"
+#include "audio.h"
 #include "face.h"
 #include "ota.h"
+#include "reveal.h"
 #include "schedule.h"
 #include "secrets.h"
 #include "settings.h"
@@ -148,12 +150,48 @@ constexpr PreviewTime PREVIEWS[] = {
 constexpr int PREVIEW_COUNT = sizeof PREVIEWS / sizeof PREVIEWS[0];
 static int preview = 0;
 
-static bool bootPressed() {
-  static bool wasDown = false;
-  bool down = digitalRead(PIN_BOOT) == LOW;
-  bool pressed = down && !wasDown;
-  wasDown = down;
-  return pressed;
+// BOOT button: a short press steps the preview; holding it 3 s arms the
+// birthday reveal for the next power-on (rehearsal, then again before wrapping).
+enum class BootEvent { None, Short, Long };
+
+static BootEvent bootEvent() {
+  static uint32_t downSince = 0;
+  static bool longSent = false;
+  const bool down = digitalRead(PIN_BOOT) == LOW;
+  if (down && downSince == 0) {
+    downSince = millis();
+    longSent = false;
+  }
+  if (down && !longSent && millis() - downSince >= 3000) {
+    longSent = true;
+    return BootEvent::Long;
+  }
+  if (!down && downSince != 0) {
+    const bool wasLong = longSent;
+    downSince = 0;
+    if (!wasLong) return BootEvent::Short;
+  }
+  return BootEvent::None;
+}
+
+// Hidden replay: 5 taps in the top-left corner within 3 seconds.
+static bool cornerTaps(bool pressEdge, int32_t x, int32_t y) {
+  static uint32_t first = 0;
+  static int count = 0;
+  if (!pressEdge) return false;
+  if (x > 80 || y > 80) {
+    count = 0;
+    return false;
+  }
+  if (count == 0 || millis() - first > 3000) {
+    first = millis();
+    count = 0;
+  }
+  if (++count >= 5) {
+    count = 0;
+    return true;
+  }
+  return false;
 }
 
 // Levels come from the settings page (or config.h defaults until it answers).
@@ -198,6 +236,8 @@ void setup() {
 
   pinMode(PIN_BOOT, INPUT_PULLUP);
 
+  audio::begin();   // mounts the clip files and sets up I2S playback
+  reveal::begin();  // has the birthday reveal played yet?
   loadTimeFromRtc();
   settings::begin();  // last settings from flash, so kismet being down doesn't matter
   startNetworkTime();
@@ -231,10 +271,34 @@ void loop() {
   ota::handle();
   if (ota::takeRedraw()) drawn = false;  // a failed update cleared the screen
 
-  if (bootPressed()) {
-    preview = (preview + 1) % (PREVIEW_COUNT + 1);
-    Serial.printf("Preview: %s\n", preview ? "on" : "off (live time)");
+  switch (bootEvent()) {
+    case BootEvent::Short:
+      preview = (preview + 1) % (PREVIEW_COUNT + 1);
+      Serial.printf("Preview: %s\n", preview ? "on" : "off (live time)");
+      break;
+    case BootEvent::Long:
+      reveal::armForNextBoot();
+      lcd.fillScreen(0x0000);
+      lcd.setFont(&fonts::Font0);
+      lcd.setTextSize(3);
+      lcd.setTextDatum(middle_center);
+      lcd.setTextColor(0xFFFF);
+      lcd.drawString("Reveal armed for", W / 2, H / 2 - 20);
+      lcd.drawString("the next power-on", W / 2, H / 2 + 20);
+      delay(2500);
+      drawn = false;
+      break;
+    case BootEvent::None:
+      break;
   }
+
+  // One touch read per pass: used for the hidden replay and the night boost.
+  // getTouch() asks the XPT2046 over the shared SPI bus; 0 = nothing pressed.
+  static bool wasTouching = false;
+  int32_t tx = 0, ty = 0;
+  const bool touching = lcd.getTouch(&tx, &ty);
+  const bool pressEdge = touching && !wasTouching;
+  wasTouching = touching;
 
   // time() = UTC seconds since 1970. localtime_r() applies the TZ rule
   // (including DST) and splits it into hour, minute, weekday, etc.
@@ -259,17 +323,23 @@ void loop() {
     now.mode = {f.mode, f.mode == Mode::OkToGetUp ? 1.0f : 0.0f, -1};
   }
 
+  // Birthday reveal: first power-on, the birthday morning, or the hidden corner
+  // taps. It takes over the screen until he taps through to the clock.
+  if (!preview && (reveal::due(now) || reveal::remoteRequest() || cornerTaps(pressEdge, tx, ty))) {
+    reveal::play(lcd, now);
+    drawn = false;        // redraw the whole face
+    lastBrightness = 0;   // and set the backlight again
+    wasTouching = true;   // the tap that ended the reveal isn't a new press
+  }
+
   // The theme redraws only what changed since `last`. A preview change or the
   // first pass redraws everything.
   bool full = !drawn || preview != lastPreview;
 
-  // Backlight: the mode's level, or BRIGHT_TAP for a while after a tap at night.
-  // getTouch() asks the XPT2046 over the shared SPI bus; it returns 0 when
-  // nothing is pressed.
+  // Backlight: the mode's level, or the tap level for a while after a tap at night.
   const Mode m = now.mode.mode;
   const bool night = m == Mode::WindDown || m == Mode::Bedtime || m == Mode::StayInBed;
-  int32_t tx, ty;
-  if (night && lcd.getTouch(&tx, &ty)) boostUntil = millis() + TAP_BOOST_MS;
+  if (night && touching) boostUntil = millis() + TAP_BOOST_MS;
   // Subtracting and casting to signed keeps this right when millis() wraps (every 49 days).
   const bool boosted = night && (int32_t)(boostUntil - millis()) > 0;
   const uint8_t level = boosted ? max(brightnessFor(m), settings::brightness.tap) : brightnessFor(m);
@@ -292,6 +362,7 @@ void loop() {
   // Waits for a valid time, so the first heartbeat doesn't report "no time".
   if (timeValid) settings::poll(now.mode.mode, timeSource, rtcPresent);
 
-  // Check 5 times a second, so a new minute shows up within 0.2 s.
-  delay(200);
+  // 20 passes a second: fast enough to catch quick taps; drawing only happens
+  // when something changed, so most passes are just a touch read.
+  delay(50);
 }

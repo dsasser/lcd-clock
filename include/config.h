@@ -42,6 +42,13 @@ constexpr uint8_t BRIGHT_OK_TO_GET_UP = 180;
 constexpr uint8_t BRIGHT_TAP = 90;
 constexpr uint32_t TAP_BOOST_MS = 15000;
 
+// ---- Birthday reveal (reveal.cpp)
+#define BIRTHDAY_NAME "LOGAN"
+constexpr int BIRTH_YEAR = 2017;  // age (his "level") = this year - BIRTH_YEAR
+constexpr int BIRTH_MONTH = 11, BIRTH_DAY = 7;
+// The message clip; falls back to /test.wav until the real one is uploaded.
+#define REVEAL_CLIP "/birthday.wav"
+
 // ---- Touch
 // From the touch-cal target (2026-10-25), done in rotation 1 (landscape).
 // Re-run it if touches land off target: pio run -e touch-cal -t upload
