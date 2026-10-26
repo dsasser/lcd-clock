@@ -26,15 +26,24 @@ struct DayPlan {
   int16_t dayMode;    // morning: back to the normal screen
 };
 
+// "Tonight only": different times for one evening and the morning after.
+struct OneNight {
+  bool active;
+  int16_t year;  // the evening's date
+  int8_t month, day;
+  DayPlan plan;
+};
+
 struct Schedule {
   DayPlan school;   // school nights (Sun-Thu) and school mornings (Mon-Fri)
   DayPlan weekend;  // Fri/Sat nights, Sat/Sun mornings
   DayPlan summer;   // used every day while summerMode is on
   bool summerMode;
+  OneNight oneNight;
 };
 
-// The defaults, matching the Alexa routines (2026-10-25). The settings page
-// will edit a copy of this and save it in flash.
+// The defaults, matching the Alexa routines (2026-10-25). Settings from kismet
+// (settings.cpp) replace them when they arrive.
 extern Schedule schedule;
 
 struct ModeInfo {

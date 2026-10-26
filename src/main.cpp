@@ -43,6 +43,7 @@
 #include "face.h"
 #include "schedule.h"
 #include "secrets.h"
+#include "settings.h"
 
 // The display object. All drawing calls straight to `lcd` go to the panel
 // over SPI immediately, so the viewer can watch them happen.
@@ -154,13 +155,15 @@ static bool bootPressed() {
   return pressed;
 }
 
+// Levels come from the settings page (or config.h defaults until it answers).
 static uint8_t brightnessFor(Mode m) {
+  const Brightness& b = settings::brightness;
   switch (m) {
-    case Mode::WindDown: return BRIGHT_WIND_DOWN;
-    case Mode::Bedtime: return BRIGHT_BEDTIME;
-    case Mode::StayInBed: return BRIGHT_STAY_IN_BED;
-    case Mode::OkToGetUp: return BRIGHT_OK_TO_GET_UP;
-    default: return BRIGHT_DAY;
+    case Mode::WindDown: return b.windDown;
+    case Mode::Bedtime: return b.bedtime;
+    case Mode::StayInBed: return b.stayInBed;
+    case Mode::OkToGetUp: return b.okToGetUp;
+    default: return b.day;
   }
 }
 
@@ -195,6 +198,7 @@ void setup() {
   pinMode(PIN_BOOT, INPUT_PULLUP);
 
   loadTimeFromRtc();
+  settings::begin();  // last settings from flash, so kismet being down doesn't matter
   startNetworkTime();
 }
 
@@ -238,6 +242,13 @@ void loop() {
   }
   now.mode = modeAt(now.local, schedule);
 
+  // "Hold this mode until..." from the settings page wins over the schedule
+  // until its time passes. The preview still wins over both.
+  const Force& f = settings::force;
+  if (!preview && f.active && now.timeValid && t < f.until && f.mode != now.mode.mode) {
+    now.mode = {f.mode, f.mode == Mode::OkToGetUp ? 1.0f : 0.0f, -1};
+  }
+
   // The theme redraws only what changed since `last`. A preview change or the
   // first pass redraws everything.
   bool full = !drawn || preview != lastPreview;
@@ -251,7 +262,7 @@ void loop() {
   if (night && lcd.getTouch(&tx, &ty)) boostUntil = millis() + TAP_BOOST_MS;
   // Subtracting and casting to signed keeps this right when millis() wraps (every 49 days).
   const bool boosted = night && (int32_t)(boostUntil - millis()) > 0;
-  const uint8_t level = boosted ? max(brightnessFor(m), BRIGHT_TAP) : brightnessFor(m);
+  const uint8_t level = boosted ? max(brightnessFor(m), settings::brightness.tap) : brightnessFor(m);
   if (level != lastBrightness) {
     lcd.setBrightness(level);
     lastBrightness = level;
@@ -265,6 +276,11 @@ void loop() {
   last = now;
   drawn = true;
   lastPreview = preview;
+
+  // Settings from kismet and the heartbeat, about once a minute. After the
+  // drawing, so a slow kismet only delays the next check, not this minute.
+  // Waits for a valid time, so the first heartbeat doesn't report "no time".
+  if (timeValid) settings::poll(now.mode.mode, timeSource, rtcPresent);
 
   // Check 5 times a second, so a new minute shows up within 0.2 s.
   delay(200);

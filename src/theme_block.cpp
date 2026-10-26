@@ -211,9 +211,11 @@ void drawBottom(LGFX& lcd, const FaceState& s, const Palette& p) {
   char label[16];
   if (s.mode.mode == Mode::OkToGetUp) {
     snprintf(label, sizeof label, "LEVEL UP!");
-  } else {
+  } else if (s.mode.wakeAt >= 0) {
     int h = (s.mode.wakeAt / 60) % 12;
     snprintf(label, sizeof label, "%d:%02d", h == 0 ? 12 : h, s.mode.wakeAt % 60);
+  } else {
+    label[0] = '\0';  // held from the settings page: no wake time to show
   }
   // Outlined label: black copies one step out in each direction, then green.
   for (int dx = -2; dx <= 2; dx += 2)

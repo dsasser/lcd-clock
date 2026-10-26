@@ -1,0 +1,42 @@
+#pragma once
+// Settings from kismet, plus the clock's heartbeat back to it.
+//
+// kismet is the source of truth (http://192.168.1.115/clock/ edits them). Every
+// minute the clock asks GET /v1/clock/config with If-None-Match: "<version>";
+// an unchanged config costs a bodyless 304. New settings are applied to
+// `schedule` and the brightness levels, and the JSON is cached in flash (NVS),
+// so after a reboot the clock uses its last settings even if kismet is down.
+// With nothing cached, the built-in defaults (schedule.cpp, config.h) apply.
+
+#include <stdint.h>
+#include <time.h>
+
+#include "schedule.h"
+
+struct Brightness {
+  uint8_t day, windDown, bedtime, stayInBed, okToGetUp, tap;
+};
+
+// "Hold this mode until a time", from the page's quick buttons.
+struct Force {
+  bool active;
+  Mode mode;
+  time_t until;  // UTC seconds
+};
+
+namespace settings {
+
+extern Brightness brightness;
+extern Force force;
+extern uint32_t version;  // settings version last applied (0 = built-in defaults)
+
+void begin();  // load the cached copy from flash, if any
+
+// Call from loop(). About once a minute (and soon after Wi-Fi connects) it
+// fetches settings and sends a heartbeat. Blocks for up to a few seconds when
+// kismet is slow, so loop() should tolerate a short pause.
+void poll(Mode mode, const char* timeSource, bool rtcOk);
+
+const char* modeKey(Mode m);  // "bedtime", etc.: the names the API uses
+
+}  // namespace settings

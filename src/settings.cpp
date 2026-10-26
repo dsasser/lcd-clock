@@ -1,0 +1,165 @@
+#include "settings.h"
+
+#include <Arduino.h>
+#include <ArduinoJson.h>
+#include <HTTPClient.h>
+#include <Preferences.h>
+#include <WiFi.h>
+
+#include "config.h"
+
+namespace settings {
+
+Brightness brightness = {BRIGHT_DAY,         BRIGHT_WIND_DOWN,    BRIGHT_BEDTIME,
+                         BRIGHT_STAY_IN_BED, BRIGHT_OK_TO_GET_UP, BRIGHT_TAP};
+Force force = {false, Mode::Day, 0};
+uint32_t version = 0;
+
+constexpr uint32_t POLL_MS = 60 * 1000;
+constexpr uint16_t HTTP_TIMEOUT_MS = 3000;
+
+const char* modeKey(Mode m) {
+  switch (m) {
+    case Mode::WindDown: return "wind_down";
+    case Mode::Bedtime: return "bedtime";
+    case Mode::StayInBed: return "stay_in_bed";
+    case Mode::OkToGetUp: return "ok_to_get_up";
+    default: return "day";
+  }
+}
+
+static bool modeFromKey(const char* k, Mode& out) {
+  for (Mode m : {Mode::Day, Mode::WindDown, Mode::Bedtime, Mode::StayInBed, Mode::OkToGetUp})
+    if (k && strcmp(k, modeKey(m)) == 0) {
+      out = m;
+      return true;
+    }
+  return false;
+}
+
+// "06:45" -> 405 minutes after midnight. null (or junk) -> -1, "not used".
+static int16_t minutesOf(JsonVariantConst v) {
+  const char* s = v.as<const char*>();
+  if (!s || strlen(s) != 5 || s[2] != ':') return -1;
+  return (s[0] - '0') * 600 + (s[1] - '0') * 60 + (s[3] - '0') * 10 + (s[4] - '0');
+}
+
+static DayPlan planOf(JsonVariantConst p) {
+  return {minutesOf(p["wind_down"]), minutesOf(p["bedtime"]), minutesOf(p["stay_in_bed"]),
+          minutesOf(p["ok_to_get_up"]), minutesOf(p["day_mode"])};
+}
+
+static uint8_t level(JsonVariantConst v, uint8_t fallback) {
+  int x = v | (int)fallback;
+  return (uint8_t)constrain(x, 1, 255);
+}
+
+// Applies one config JSON. Returns false (and changes nothing) if it doesn't parse.
+static bool apply(const String& json) {
+  JsonDocument doc;
+  if (deserializeJson(doc, json)) return false;
+  JsonVariantConst plans = doc["plans"];
+  if (plans.isNull()) return false;
+
+  Schedule s = schedule;
+  s.school = planOf(plans["school"]);
+  s.weekend = planOf(plans["weekend"]);
+  s.summer = planOf(plans["summer"]);
+  s.summerMode = doc["summer_mode"] | false;
+
+  s.oneNight.active = false;
+  JsonVariantConst night = doc["one_night"];
+  const char* date = night["date"];  // "2026-10-31"
+  if (date && strlen(date) == 10) {
+    s.oneNight = {true, (int16_t)atoi(date), (int8_t)atoi(date + 5), (int8_t)atoi(date + 8),
+                  planOf(night["plan"])};
+  }
+  schedule = s;
+
+  JsonVariantConst b = doc["brightness"];
+  brightness = {level(b["day"], BRIGHT_DAY),           level(b["wind_down"], BRIGHT_WIND_DOWN),
+                level(b["bedtime"], BRIGHT_BEDTIME),   level(b["stay_in_bed"], BRIGHT_STAY_IN_BED),
+                level(b["ok_to_get_up"], BRIGHT_OK_TO_GET_UP), level(b["tap"], BRIGHT_TAP)};
+
+  force.active = false;
+  Mode m;
+  if (!doc["force"].isNull() && modeFromKey(doc["force"]["mode"], m)) {
+    force = {true, m, (time_t)(doc["force"]["until"] | 0)};
+  }
+
+  version = doc["version"] | 0;
+  return true;
+}
+
+void begin() {
+  Preferences prefs;
+  // Read-write, even just to read: a read-only open of a namespace that doesn't
+  // exist yet (first boot) logs an nvs_open error. Read-write creates it.
+  prefs.begin("clock", false);
+  String cached = prefs.isKey("config") ? prefs.getString("config", "") : String();  // nothing cached until the first save
+  prefs.end();
+  if (cached.length() && apply(cached)) {
+    Serial.printf("Settings: version %lu from flash\n", (unsigned long)version);
+  } else {
+    Serial.println("Settings: built-in defaults");
+  }
+}
+
+static void fetch() {
+  HTTPClient http;
+  http.setTimeout(HTTP_TIMEOUT_MS);
+  http.begin(GATEWAY_URL "/v1/clock/config");
+  const char* headers[] = {"ETag"};
+  http.collectHeaders(headers, 1);
+  http.addHeader("If-None-Match", "\"" + String(version) + "\"");
+  int code = http.GET();
+  if (code == 200) {
+    String body = http.getString();
+    if (apply(body)) {
+      Preferences prefs;
+      prefs.begin("clock", false);
+      prefs.putString("config", body);
+      prefs.end();
+      Serial.printf("Settings: version %lu from kismet, saved to flash\n", (unsigned long)version);
+    } else {
+      Serial.println("Settings: kismet sent something unreadable; keeping current settings");
+    }
+  } else if (code != 304) {
+    Serial.printf("Settings: fetch failed (%d); keeping current settings\n", code);
+  }
+  http.end();
+}
+
+static void heartbeat(Mode mode, const char* timeSource, bool rtcOk) {
+  JsonDocument doc;
+  doc["firmware"] = FW_VERSION;
+  doc["mode"] = modeKey(mode);
+  doc["time_source"] = timeSource;
+  doc["rtc"] = rtcOk;
+  doc["rssi"] = WiFi.RSSI();
+  doc["uptime_s"] = millis() / 1000;
+  doc["config_version"] = version;
+  String body;
+  serializeJson(doc, body);
+
+  HTTPClient http;
+  http.setTimeout(HTTP_TIMEOUT_MS);
+  http.begin(GATEWAY_URL "/v1/clock/status");
+  http.addHeader("Content-Type", "application/json");
+  int code = http.POST(body);
+  if (code != 200) Serial.printf("Heartbeat failed (%d)\n", code);
+  http.end();
+}
+
+void poll(Mode mode, const char* timeSource, bool rtcOk) {
+  static uint32_t last = 0;
+  static bool done = false;  // false until the first poll after boot
+  if (!WiFi.isConnected()) return;
+  if (done && millis() - last < POLL_MS) return;
+  last = millis();
+  done = true;
+  fetch();
+  heartbeat(mode, timeSource, rtcOk);
+}
+
+}  // namespace settings

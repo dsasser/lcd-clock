@@ -15,6 +15,10 @@ constexpr int PIN_I2C_SCL = 32;
 // ---- Time
 // kismet's chrony. The clock never talks to the internet.
 #define NTP_SERVER "192.168.1.115"
+// kismet's gateway: settings (/v1/clock/config) and the heartbeat.
+#define GATEWAY_URL "http://192.168.1.115"
+// Shown on the settings page, so you can tell which build is running.
+#define FW_VERSION "block-" __DATE__ " " __TIME__
 // US Pacific with DST rules. The RTC stores UTC; this string makes it local.
 #define TZ_POSIX "PST8PDT,M3.2.0,M11.1.0"
 constexpr bool CLOCK_24H = false;
@@ -23,7 +27,8 @@ constexpr bool CLOCK_24H = false;
 constexpr uint8_t BRIGHTNESS = 200;      // 0-255 backlight PWM, at boot
 constexpr bool SHOW_COLOR_TEST = false;  // bring-up: R/G/B bars for 2 s at boot (colors verified 2026-10-21)
 
-// Backlight per mode, 0-255. Night values are a first guess: check them in a
+// Backlight per mode, 0-255. These are the defaults; the settings page on
+// kismet overrides them (settings::brightness). Night values are a first guess: check them in a
 // dark room, since LCD blacks glow at low backlight. The night colors are
 // bright (readable at an angle), so the backlight carries the dimming.
 constexpr uint8_t BRIGHT_DAY = 200;
