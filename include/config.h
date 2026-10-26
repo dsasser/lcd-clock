@@ -6,8 +6,11 @@ constexpr int PIN_AMP_EN  = 4;    // audio amp enable, LOW = on. Keep HIGH when 
 constexpr int PIN_LED_R   = 22;   // onboard RGB LED, common anode, LOW = on
 constexpr int PIN_LED_G   = 16;
 constexpr int PIN_LED_B   = 17;
-constexpr int PIN_I2C_SDA = 32;   // DS3231 RTC on the I2C header
-constexpr int PIN_I2C_SCL = 25;
+// DS3231 RTC on the I2C header. The spec says SDA IO32 / SCL IO25, but the
+// RTC cable crosses them (found with the i2c-scan target, 2026-10-25). The
+// ESP32 can put I2C on any pins, so the swap lives here, not in the cable.
+constexpr int PIN_I2C_SDA = 25;
+constexpr int PIN_I2C_SCL = 32;
 
 // ---- Time
 // kismet's chrony. The clock never talks to the internet.
