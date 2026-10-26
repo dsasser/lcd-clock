@@ -1,0 +1,28 @@
+#pragma once
+// A clock face ("theme") draws the clock's state; it doesn't decide anything.
+// main.cpp works out the time, mode and progress, fills a FaceState, and hands
+// it over. Adding a theme later means one new file with a draw() function.
+
+#include <time.h>
+
+#include "display.h"
+#include "schedule.h"
+
+struct FaceState {
+  bool timeValid;   // false until the RTC or NTP has set the clock
+  tm local;         // local time, already split into hour, minute, weekday
+  ModeInfo mode;    // from modeAt()
+  bool hasWeather;  // weather comes later, from kismet
+  int tempF;
+};
+
+class Theme {
+ public:
+  virtual ~Theme() = default;
+  // prev is the state last drawn, or nullptr for "draw everything". Themes use
+  // it to redraw only what changed: the panel holds the old pixels, and
+  // repainting the whole screen every minute would flash.
+  virtual void draw(LGFX& lcd, const FaceState& now, const FaceState* prev) = 0;
+};
+
+Theme& blockTheme();  // Block world (Minecraft-style), the Nov 7 face

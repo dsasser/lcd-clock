@@ -20,8 +20,22 @@ constexpr int PIN_I2C_SCL = 32;
 constexpr bool CLOCK_24H = false;
 
 // ---- Display
-constexpr uint8_t BRIGHTNESS = 200;      // 0-255 backlight PWM
-constexpr bool SHOW_COLOR_TEST = true;   // bring-up: R/G/B bars for 2 s at boot
+constexpr uint8_t BRIGHTNESS = 200;      // 0-255 backlight PWM, at boot
+constexpr bool SHOW_COLOR_TEST = false;  // bring-up: R/G/B bars for 2 s at boot (colors verified 2026-10-21)
+
+// Backlight per mode, 0-255. Night values are a first guess: check them in a
+// dark room, since LCD blacks glow at low backlight. The night colors are
+// bright (readable at an angle), so the backlight carries the dimming.
+constexpr uint8_t BRIGHT_DAY = 200;
+constexpr uint8_t BRIGHT_WIND_DOWN = 60;
+constexpr uint8_t BRIGHT_BEDTIME = 10;
+constexpr uint8_t BRIGHT_STAY_IN_BED = 14;
+constexpr uint8_t BRIGHT_OK_TO_GET_UP = 180;
+
+// At night, a tap brightens the screen to BRIGHT_TAP for TAP_BOOST_MS, then it
+// drops back to the mode's level.
+constexpr uint8_t BRIGHT_TAP = 90;
+constexpr uint32_t TAP_BOOST_MS = 15000;
 
 // ---- Touch
 // From the touch-cal target (2026-10-25), done in rotation 1 (landscape).

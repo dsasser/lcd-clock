@@ -1,4 +1,4 @@
-// LCD clock skeleton: big time, date, day of week.
+// LCD clock: Block world face, sleep/wake modes from the schedule.
 //
 // Time sources, in order of trust:
 //   1. NTP from kismet (192.168.1.115). Each sync is written back to the RTC.
@@ -21,8 +21,8 @@
 //   only redraws when something changed, and only the parts that changed.
 //
 // * Flicker comes from the viewer seeing a half-finished frame: "erase to
-//   black, then draw the digits" shows a black flash in between. A sprite fixes
-//   that (see timeSprite below).
+//   black, then draw the digits" shows a black flash in between. The theme
+//   keeps that brief by redrawing only the parts that changed (see face.h).
 //
 // * Colors are 16-bit "RGB565": 5 bits red, 6 bits green, 5 bits blue packed
 //   into one number. TFT_BLACK, TFT_WHITE, etc. are ready-made constants.
@@ -40,18 +40,14 @@
 
 #include "config.h"
 #include "display.h"
+#include "face.h"
+#include "schedule.h"
 #include "secrets.h"
 
 // The display object. All drawing calls straight to `lcd` go to the panel
 // over SPI immediately, so the viewer can watch them happen.
 static LGFX lcd;
 
-// A sprite is an off-screen image in the ESP32's RAM (a "framebuffer"). You
-// draw into it with the same calls as `lcd` (fillScreen, drawString, ...), but
-// nothing reaches the panel until pushSprite() copies the finished image over
-// in one go. The viewer never sees the erase step, so no flicker.
-// `&lcd` tells the sprite which display it will eventually be pushed to.
-static LGFX_Sprite timeSprite(&lcd);  // drawn off-screen, then pushed: no flicker
 static RTC_DS3231 rtc;
 
 static bool rtcPresent = false;
@@ -62,18 +58,15 @@ static const char* timeSource = "none";
 // loop() actually sees the change instead of a cached copy.
 static volatile bool ntpJustSynced = false;  // set by the SNTP task, handled in loop()
 
-// Screen layout, in pixels. Picture three horizontal bands:
-//   y = 0 .. 59      top band: AM/PM
-//   y = 60 .. 189    time band: the big digits (this is the sprite's area)
-//   y = 190 .. 319   bottom band: day, date, status line
 constexpr int W = 480, H = 320;  // landscape
-constexpr int TIME_Y = 60, TIME_H = 130;
-// 0x7BEF in RGB565 is red 15/31, green 31/63, blue 15/31: about half of each,
-// which is a mid grey.
 // uint16_t, not uint32_t: LovyanGFX reads a color's C++ type as its format.
 // uint16_t = RGB565, uint32_t = RGB888. As uint32_t, TFT_RED (0xF800) became
 // RGB888 0x00F800, which is green.
-constexpr uint16_t BG = TFT_BLACK, FG = TFT_WHITE, DIM = 0x7BEF;  // 0x7BEF = mid grey
+constexpr uint16_t BG = TFT_BLACK;
+
+// The BOOT button (IO0, LOW when pressed) steps through a preview of every mode
+// with sample times, so the face can be checked without waiting for bedtime.
+constexpr int PIN_BOOT = 0;
 
 // Called by the SNTP task when a sync lands. Keep it tiny: just raise a flag.
 // Drawing or touching the RTC here could collide with loop() doing the same.
@@ -141,67 +134,34 @@ static void startNetworkTime() {
   configTzTime(TZ_POSIX, NTP_SERVER);  // also sets TZ for localtime_r
 }
 
-// Draws the big HH:MM into the sprite, then pushes the sprite to the time band.
-static void drawTime(const tm* t) {
-  char hhmm[6] = "--:--";  // 5 characters + the '\0' terminator
-  if (timeValid) {
-    int hour = t->tm_hour;
-    if (!CLOCK_24H) hour = hour % 12 == 0 ? 12 : hour % 12;
-    snprintf(hhmm, sizeof hhmm, "%d:%02d", hour, t->tm_min);
-  }
-  // Everything below happens in RAM. The panel still shows the old time.
-  // Note the coordinates are the SPRITE's own: (0,0) is the sprite's top-left,
-  // not the screen's.
-  timeSprite.fillScreen(BG);  // erase the whole sprite (not the screen)
-  // Font7 is a built-in font that only has digits and ':' drawn like a
-  // 7-segment display. Native height is 48 px; setTextSize(2) doubles it.
-  // Scaling a bitmap font makes it blockier; fine for 7-segment shapes.
-  timeSprite.setFont(&fonts::Font7);  // 7-segment digits, scaled 2x = ~96 px tall
-  timeSprite.setTextSize(2);
-  timeSprite.setTextColor(FG);
-  timeSprite.setTextDatum(middle_center);
-  timeSprite.drawString(hhmm, W / 2, TIME_H / 2);  // center of the sprite
-  // Now copy the finished image to the screen with its top-left at (0, TIME_Y).
-  // The old digits are replaced in one pass, so there's no visible blank frame.
-  timeSprite.pushSprite(0, TIME_Y);
+// Preview: 0 = live time. 1-5 = a sample time in each mode (weekday, hour, minute).
+struct PreviewTime { int wday, hour, min; };
+constexpr PreviewTime PREVIEWS[] = {
+    {6, 15, 42},  // Saturday 3:42 PM: day
+    {4, 20, 45},  // Thursday 8:45 PM: get ready for bed
+    {4, 21, 15},  // Thursday 9:15 PM: bedtime
+    {1, 6, 15},   // Monday 6:15 AM: stay in bed, XP bar half full
+    {1, 6, 50},   // Monday 6:50 AM: OK to get up
+};
+constexpr int PREVIEW_COUNT = sizeof PREVIEWS / sizeof PREVIEWS[0];
+static int preview = 0;
+
+static bool bootPressed() {
+  static bool wasDown = false;
+  bool down = digitalRead(PIN_BOOT) == LOW;
+  bool pressed = down && !wasDown;
+  wasDown = down;
+  return pressed;
 }
 
-// The smaller text above and below the time band. Drawn straight to the panel
-// (no sprite): it changes once a minute and a brief flash there is barely
-// noticeable, and another full-width sprite would cost RAM we don't have.
-static void drawDateAndStatus(const tm* t) {
-  // Erase the bottom band and the top band by painting them background color.
-  // Without this, new text would draw on top of the old text.
-  lcd.fillRect(0, TIME_Y + TIME_H, W, H - TIME_Y - TIME_H, BG);
-  lcd.fillRect(0, 0, W, TIME_Y, BG);
-  lcd.setTextDatum(middle_center);
-
-  if (timeValid) {
-    char line[40];
-    strftime(line, sizeof line, "%A", t);  // full weekday name, e.g. "Tuesday"
-    lcd.setFont(&fonts::FreeSansBold18pt7b);
-    lcd.setTextColor(FG);  // one color = transparent background; the fillRect above did the erasing
-    lcd.drawString(line, W / 2, TIME_Y + TIME_H + 30);  // 30 px below the time band
-    // "%-d" (day without a leading zero) is a glibc extension the ESP32's newlib
-    // doesn't support; it printed "October y". Build the day number by hand.
-    char month[12];
-    strftime(month, sizeof month, "%B", t);
-    snprintf(line, sizeof line, "%s %d, %d", month, t->tm_mday, t->tm_year + 1900);  // e.g. "October 21, 2026"
-    lcd.setFont(&fonts::FreeSans12pt7b);
-    lcd.drawString(line, W / 2, TIME_Y + TIME_H + 72);
-    if (!CLOCK_24H) {
-      lcd.setFont(&fonts::FreeSansBold12pt7b);
-      lcd.drawString(t->tm_hour < 12 ? "AM" : "PM", W / 2, TIME_Y - 16);  // just above the digits
-    }
+static uint8_t brightnessFor(Mode m) {
+  switch (m) {
+    case Mode::WindDown: return BRIGHT_WIND_DOWN;
+    case Mode::Bedtime: return BRIGHT_BEDTIME;
+    case Mode::StayInBed: return BRIGHT_STAY_IN_BED;
+    case Mode::OkToGetUp: return BRIGHT_OK_TO_GET_UP;
+    default: return BRIGHT_DAY;
   }
-
-  // Bring-up status line. Remove once the clock face is designed.
-  char status[64];
-  snprintf(status, sizeof status, "WiFi %s  |  time %s  |  RTC %s",
-           WiFi.isConnected() ? "ok" : "--", timeSource, rtcPresent ? "ok" : "missing");
-  lcd.setFont(&fonts::Font2);  // small built-in font, 16 px tall
-  lcd.setTextColor(DIM);
-  lcd.drawString(status, W / 2, H - 12);  // centered 12 px above the bottom edge
 }
 
 void setup() {
@@ -232,13 +192,7 @@ void setup() {
   if (SHOW_COLOR_TEST) colorTest();
   lcd.fillScreen(BG);
 
-  // Sprite memory = width x height x bytes per pixel. At 8 bits per pixel
-  // (256 colors, RGB332) that's 480 x 130 x 1 = 62,400 bytes. At 16 bits it
-  // would be 125 KB, and the Wi-Fi stack needs a lot of the ESP32's ~300 KB.
-  // pushSprite converts to the panel's 16-bit format on the way out. Black and
-  // white survive 8-bit exactly; subtle colors would get rounded.
-  timeSprite.setColorDepth(8);  // 480x130 at 8 bit = 62 KB; 16 bit would crowd Wi-Fi
-  timeSprite.createSprite(W, TIME_H);  // allocates the RAM; must come after setColorDepth
+  pinMode(PIN_BOOT, INPUT_PULLUP);
 
   loadTimeFromRtc();
   startNetworkTime();
@@ -247,8 +201,11 @@ void setup() {
 void loop() {
   // `static` locals keep their value between loop() calls (they're set up
   // once, not on every call).
-  static int lastMinute = -1;  // -1 never matches a real minute, so the first pass always draws
-  static String lastState;
+  static FaceState last;
+  static bool drawn = false;   // false until the first full draw
+  static int lastPreview = 0;
+  static uint8_t lastBrightness = 0;
+  static uint32_t boostUntil = 0;  // millis() when a tap's brightness boost ends
 
   // Handle the flag the SNTP task raised. Doing the work here, in loop(),
   // keeps all I2C and drawing on one task.
@@ -260,21 +217,55 @@ void loop() {
     Serial.println("NTP: synced from " NTP_SERVER);
   }
 
+  if (bootPressed()) {
+    preview = (preview + 1) % (PREVIEW_COUNT + 1);
+    Serial.printf("Preview: %s\n", preview ? "on" : "off (live time)");
+  }
+
   // time() = UTC seconds since 1970. localtime_r() applies the TZ rule
   // (including DST) and splits it into hour, minute, weekday, etc.
-  time_t now = time(nullptr);
-  tm local;
-  localtime_r(&now, &local);
-
-  // Redraw only when the minute ticks over or a status value changes. Most
-  // passes through loop() send nothing to the screen at all.
-  String state = String(WiFi.isConnected()) + timeSource + timeValid;
-  if (local.tm_min != lastMinute || state != lastState) {
-    lastMinute = local.tm_min;
-    lastState = state;
-    drawTime(&local);
-    drawDateAndStatus(&local);
+  FaceState now{};
+  time_t t = time(nullptr);
+  localtime_r(&t, &now.local);
+  now.timeValid = timeValid;
+  if (preview) {
+    const PreviewTime& p = PREVIEWS[preview - 1];
+    now.local.tm_wday = p.wday;
+    now.local.tm_hour = p.hour;
+    now.local.tm_min = p.min;
+    now.local.tm_sec = 0;
+    now.timeValid = true;
   }
+  now.mode = modeAt(now.local, schedule);
+
+  // The theme redraws only what changed since `last`. A preview change or the
+  // first pass redraws everything.
+  bool full = !drawn || preview != lastPreview;
+
+  // Backlight: the mode's level, or BRIGHT_TAP for a while after a tap at night.
+  // getTouch() asks the XPT2046 over the shared SPI bus; it returns 0 when
+  // nothing is pressed.
+  const Mode m = now.mode.mode;
+  const bool night = m == Mode::WindDown || m == Mode::Bedtime || m == Mode::StayInBed;
+  int32_t tx, ty;
+  if (night && lcd.getTouch(&tx, &ty)) boostUntil = millis() + TAP_BOOST_MS;
+  // Subtracting and casting to signed keeps this right when millis() wraps (every 49 days).
+  const bool boosted = night && (int32_t)(boostUntil - millis()) > 0;
+  const uint8_t level = boosted ? max(brightnessFor(m), BRIGHT_TAP) : brightnessFor(m);
+  if (level != lastBrightness) {
+    lcd.setBrightness(level);
+    lastBrightness = level;
+  }
+
+  if (full || now.mode.mode != last.mode.mode) {
+    Serial.printf("Mode: %s (time %s, RTC %s, WiFi %s)\n", modeName(now.mode.mode), timeSource,
+                  rtcPresent ? "ok" : "missing", WiFi.isConnected() ? "ok" : "--");
+  }
+  blockTheme().draw(lcd, now, full ? nullptr : &last);
+  last = now;
+  drawn = true;
+  lastPreview = preview;
+
   // Check 5 times a second, so a new minute shows up within 0.2 s.
   delay(200);
 }
