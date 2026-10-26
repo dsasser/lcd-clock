@@ -41,6 +41,7 @@
 #include "config.h"
 #include "display.h"
 #include "face.h"
+#include "ota.h"
 #include "schedule.h"
 #include "secrets.h"
 #include "settings.h"
@@ -220,6 +221,15 @@ void loop() {
     if (rtcPresent) rtc.adjust(DateTime((uint32_t)time(nullptr)));  // save fresh UTC to the RTC
     Serial.println("NTP: synced from " NTP_SERVER);
   }
+
+  // OTA: start listening once Wi-Fi is up, then check for an update every pass.
+  static bool otaReady = false;
+  if (!otaReady && WiFi.isConnected()) {
+    ota::begin(lcd);
+    otaReady = true;
+  }
+  ota::handle();
+  if (ota::takeRedraw()) drawn = false;  // a failed update cleared the screen
 
   if (bootPressed()) {
     preview = (preview + 1) % (PREVIEW_COUNT + 1);
