@@ -135,8 +135,19 @@ void drawStars(LGFX& lcd, const Palette& p) {
   for (auto& st : stars) lcd.fillRect(st[0], st[1], 4, 4, p.dim);
 }
 
+// A pixel speech bubble saying "HA!" while a joke plays.
+void drawBubble(LGFX& lcd, int x, int y) {
+  const uint16_t white = rgb(0xFFFFFF), ink = rgb(0x1E2A3A);
+  lcd.fillRect(x, y, 64, 30, ink);             // outline
+  lcd.fillRect(x + 3, y + 3, 58, 24, white);
+  lcd.fillRect(x + 10, y + 30, 9, 6, ink);     // the tail
+  lcd.fillRect(x + 13, y + 27, 3, 6, white);
+  pixelText(lcd, "HA!", x + 32, y + 15, 2, ink, middle_center);
+}
+
 void drawTopBar(LGFX& lcd, const FaceState& s, const Palette& p) {
   lcd.fillRect(0, 0, W, 52, p.bg);
+  if (s.talking) drawBubble(lcd, 330, 6);
   char day[4];
   weekday(s, day, sizeof day);
   const int midY = 28;
@@ -245,7 +256,7 @@ class BlockTheme : public Theme {
     }
     const bool newMinute = !prev || prev->local.tm_min != s.local.tm_min ||
                            prev->local.tm_hour != s.local.tm_hour;
-    if (full || prev->local.tm_wday != s.local.tm_wday) drawTopBar(lcd, s, p);
+    if (full || prev->local.tm_wday != s.local.tm_wday || prev->talking != s.talking) drawTopBar(lcd, s, p);
     if (full || newMinute) drawTimeBand(lcd, s, p);
     if (full || newMinute || xpSegments(*prev) != xpSegments(s)) drawBottom(lcd, s, p);
   }

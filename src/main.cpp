@@ -42,6 +42,7 @@
 #include "display.h"
 #include "audio.h"
 #include "face.h"
+#include "jokes.h"
 #include "ota.h"
 #include "reveal.h"
 #include "schedule.h"
@@ -238,6 +239,7 @@ void setup() {
 
   audio::begin();   // mounts the clip files and sets up I2S playback
   reveal::begin();  // has the birthday reveal played yet?
+  jokes::begin();   // lists /jokes/*.wav
   loadTimeFromRtc();
   settings::begin();  // last settings from flash, so kismet being down doesn't matter
   startNetworkTime();
@@ -331,6 +333,15 @@ void loop() {
     lastBrightness = 0;   // and set the backlight again
     wasTouching = true;   // the tap that ended the reveal isn't a new press
   }
+
+  // Tap for a joke: day screens only, never at night, not while one is playing,
+  // and not in the top-left corner (that's the hidden reveal replay).
+  const bool corner = tx <= 80 && ty <= 80;
+  const Mode jm = now.mode.mode;
+  if (!preview && pressEdge && !corner && (jm == Mode::Day || jm == Mode::OkToGetUp) && !audio::busy()) {
+    jokes::play(settings::volume / 100.0f);
+  }
+  now.talking = audio::busy();
 
   // The theme redraws only what changed since `last`. A preview change or the
   // first pass redraws everything.

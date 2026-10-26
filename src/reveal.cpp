@@ -226,7 +226,7 @@ Ending runOnce(LGFX& lcd, const FaceState& now) {
 
     if (!panelOn && t >= 2500) {
       drawPanel(lcd);
-      audio::start(clip);
+      audio::start(clip, settings::volume / 100.0f);
       panelAt = millis();
     }
     if (panelOn) {

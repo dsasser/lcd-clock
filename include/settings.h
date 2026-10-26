@@ -35,6 +35,7 @@ namespace settings {
 
 extern Brightness brightness;
 extern RevealSettings reveal;
+extern uint8_t volume;  // 1-100, for jokes and the reveal message
 extern Force force;
 extern uint32_t version;  // settings version last applied (0 = built-in defaults)
 
