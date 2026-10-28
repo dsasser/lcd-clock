@@ -1,6 +1,6 @@
 #pragma once
 // WAV playback from the ESP32's flash (LittleFS) through the DAC (IO26) and
-// the onboard amp (enable IO4, LOW = on). Uses I2S + DMA in the background,
+// the onboard amp (enable IO4, LOW = on). A timer interrupt paces the samples,
 // so drawing can carry on while a clip plays (see audio.cpp).
 //
 // Clips live in the project's data/ folder and are uploaded with

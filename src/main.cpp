@@ -102,13 +102,28 @@ static void colorTest() {
   delay(2000);
 }
 
+// Looks for the DS3231 with the configured pins, then with SDA and SCL swapped,
+// so a cable wired either way round works. (Ours was crossed at first; after
+// remounting, the other order turned up. The ESP32 can put I2C on any pins.)
+static bool findRtc() {
+  const int orders[2][2] = {{PIN_I2C_SDA, PIN_I2C_SCL}, {PIN_I2C_SCL, PIN_I2C_SDA}};
+  for (auto& o : orders) {
+    Wire.end();
+    // I2C is a two-wire bus (data + clock). Wire.begin picks which GPIOs carry it.
+    Wire.begin(o[0], o[1]);
+    if (rtc.begin(&Wire)) {  // false if nothing answers at the DS3231's address
+      Serial.printf("RTC: found (SDA IO%d, SCL IO%d)\n", o[0], o[1]);
+      return true;
+    }
+  }
+  return false;
+}
+
 // Boot: trust the RTC only if it kept running (battery present, never lost power).
 static void loadTimeFromRtc() {
-  // I2C is a two-wire bus (data + clock). Wire.begin picks which GPIOs carry it.
-  Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
-  rtcPresent = rtc.begin(&Wire);  // false if nothing answers at the DS3231's address
+  rtcPresent = findRtc();
   if (!rtcPresent) {
-    Serial.println("RTC: not found");
+    Serial.println("RTC: not found (will keep checking)");
     return;
   }
   // The DS3231 sets a flag if its oscillator ever stopped (no coin cell, or
@@ -253,6 +268,23 @@ void loop() {
   static int lastPreview = 0;
   static uint8_t lastBrightness = 0;
   static uint32_t boostUntil = 0;  // millis() when a tap's brightness boost ends
+
+  // RTC missing (unplugged, or plugged in after boot)? Look again every 30 s.
+  static uint32_t lastRtcCheck = 0;
+  if (!rtcPresent && millis() - lastRtcCheck > 30000) {
+    lastRtcCheck = millis();
+    if (findRtc()) {
+      rtcPresent = true;
+      if (timeValid) {
+        rtc.adjust(DateTime((uint32_t)time(nullptr)));  // give it the current time
+      } else if (!rtc.lostPower()) {
+        struct timeval tv = {(time_t)rtc.now().unixtime(), 0};  // or take its time
+        settimeofday(&tv, nullptr);
+        timeValid = true;
+        timeSource = "RTC";
+      }
+    }
+  }
 
   // Handle the flag the SNTP task raised. Doing the work here, in loop(),
   // keeps all I2C and drawing on one task.
