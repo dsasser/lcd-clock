@@ -208,7 +208,17 @@ void drawTopBar(LGFX& lcd, const FaceState& s, const Palette& p) {
   const int midY = 28;
   switch (s.mode.mode) {
     case Mode::Day:
-      pixelText(lcd, day, 16, midY, 3, p.label, middle_left, 3, p.shadow);
+      if (s.banner[0]) {
+        // Pixel text, uppercase like the rest of the face; smaller if it
+        // won't fit beside the weather.
+        char up[sizeof s.banner];
+        for (size_t i = 0; i < sizeof up; i++) up[i] = toupper(s.banner[i]);
+        const int room = wxLeft - 16 - 12;
+        const int size = (int)strlen(up) * 18 <= room ? 3 : 2;
+        pixelText(lcd, up, 16, midY, size, p.label, middle_left, size, p.shadow);
+      } else {
+        pixelText(lcd, day, 16, midY, 3, p.label, middle_left, 3, p.shadow);
+      }
       return;
     case Mode::WindDown:
       drawIcon(lcd, MOON, 16, 12, 4, p.label);
@@ -312,7 +322,8 @@ class BlockTheme : public Theme {
     }
     const bool newMinute = !prev || prev->local.tm_min != s.local.tm_min ||
                            prev->local.tm_hour != s.local.tm_hour;
-    if (full || prev->local.tm_wday != s.local.tm_wday || prev->talking != s.talking || weatherChanged(*prev, s))
+    if (full || prev->local.tm_wday != s.local.tm_wday || prev->talking != s.talking || weatherChanged(*prev, s) ||
+        strcmp(prev->banner, s.banner) != 0)
       drawTopBar(lcd, s, p);
     if (full || newMinute) drawTimeBand(lcd, s, p);
     if (full || newMinute || xpSegments(*prev) != xpSegments(s)) drawBottom(lcd, s, p);

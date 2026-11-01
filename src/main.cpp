@@ -49,6 +49,7 @@
 #include "schedule.h"
 #include "secrets.h"
 #include "settings.h"
+#include "special.h"
 #include "weather.h"
 
 // The display object. All drawing calls straight to `lcd` go to the panel
@@ -210,6 +211,15 @@ static bool cornerTaps(bool pressEdge, int32_t x, int32_t y) {
     return true;
   }
   return false;
+}
+
+static Theme& faceFor(ThemeId t) {
+  switch (t) {
+    case ThemeId::Ink: return inkTheme();
+    case ThemeId::Friendly: return friendlyTheme();
+    case ThemeId::Space: return spaceTheme();
+    default: return blockTheme();
+  }
 }
 
 // Levels come from the settings page (or config.h defaults until it answers).
@@ -385,10 +395,24 @@ void loop() {
   }
   now.talking = audio::busy();
   if (timeValid) now.wx = weather::at(t);
+  // Countdowns and special days, on the Day screen. Worked out once a minute;
+  // a countdown takes turns with the weekday every 8 s, the day itself stays.
+  static char line[28] = "";
+  static bool allDay = false;
+  static int lineMinute = -1;
+  if (now.timeValid && now.local.tm_min != lineMinute) {
+    lineMinute = now.local.tm_min;
+    allDay = special::lineFor(now.local, line, sizeof line);
+  }
+  if (now.timeValid && line[0] && (allDay || (millis() / 8000) % 2))
+    strlcpy(now.banner, line, sizeof now.banner);
 
-  // The theme redraws only what changed since `last`. A preview change or the
-  // first pass redraws everything.
-  bool full = !drawn || preview != lastPreview;
+  // The theme redraws only what changed since `last`. A preview change, a new
+  // theme or the first pass redraws everything.
+  static ThemeId lastTheme = settings::theme;
+  Theme& face = faceFor(settings::theme);
+  bool full = !drawn || preview != lastPreview || settings::theme != lastTheme;
+  lastTheme = settings::theme;
 
   // Backlight: the mode's level, or the tap level for a while after a tap at night.
   const Mode m = now.mode.mode;
@@ -406,12 +430,12 @@ void loop() {
     Serial.printf("Mode: %s (time %s, RTC %s, WiFi %s)\n", modeName(now.mode.mode), timeSource,
                   rtcPresent ? "ok" : "missing", WiFi.isConnected() ? "ok" : "--");
   }
-  blockTheme().draw(lcd, now, full ? nullptr : &last);
+  face.draw(lcd, now, full ? nullptr : &last);
   // The face repaints its bottom strip now and then, so put the gear back
   // once a second (a few dozen tiny rectangles; nothing visible flickers).
   static uint32_t gearAt = 0;
   if (full || millis() - gearAt > 1000) {
-    menu::drawGear(lcd);
+    menu::drawGear(lcd, face.gearColor(now.mode.mode));
     gearAt = millis();
   }
   last = now;

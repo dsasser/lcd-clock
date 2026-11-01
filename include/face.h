@@ -15,6 +15,8 @@ struct FaceState {
   ModeInfo mode;    // from modeAt()
   bool talking;     // a joke is playing: show the speech bubble
   Weather wx;       // from kismet; wx.valid is false when there's nothing to show
+  char banner[28];  // Day screen: a countdown or "Happy Halloween!" in place of
+                    // the weekday, or "" (special.h)
 };
 
 class Theme {
@@ -24,6 +26,11 @@ class Theme {
   // it to redraw only what changed: the panel holds the old pixels, and
   // repainting the whole screen every minute would flash.
   virtual void draw(LGFX& lcd, const FaceState& now, const FaceState* prev) = 0;
+  // The settings gear's color on this face, so it shows without shouting.
+  virtual uint16_t gearColor(Mode m) const { return 0x8410; }
 };
 
-Theme& blockTheme();  // Block world (Minecraft-style), the Nov 7 face
+Theme& blockTheme();     // Block world (Minecraft-style), the Nov 7 face
+Theme& inkTheme();       // Night ink: brush digits, checker strip, wisteria
+Theme& friendlyTheme();  // Big and friendly: round digits, warm colors
+Theme& spaceTheme();     // Space: stars, a planet, a rocket for the wake-up bar

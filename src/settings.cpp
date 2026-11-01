@@ -15,6 +15,7 @@ Brightness brightness = {BRIGHT_DAY,         BRIGHT_WIND_DOWN,    BRIGHT_BEDTIME
 Force force = {false, Mode::Day, 0};
 RevealSettings reveal = {true, 0, 0};
 uint8_t volume = 80;
+ThemeId theme = ThemeId::Block;
 uint32_t version = 0;
 
 constexpr uint32_t POLL_MS = 60 * 1000;
@@ -41,6 +42,21 @@ static bool modeFromKey(const char* k, Mode& out) {
       return true;
     }
   return false;
+}
+
+const char* themeKey(ThemeId t) {
+  switch (t) {
+    case ThemeId::Ink: return "ink";
+    case ThemeId::Friendly: return "friendly";
+    case ThemeId::Space: return "space";
+    default: return "block";
+  }
+}
+
+static ThemeId themeFromKey(const char* k) {
+  for (int i = 0; i < THEME_COUNT; i++)
+    if (k && strcmp(k, themeKey((ThemeId)i)) == 0) return (ThemeId)i;
+  return ThemeId::Block;  // unknown (a newer page?): the original face
 }
 
 // "06:45" -> 405 minutes after midnight. null (or junk) -> -1, "not used".
@@ -94,6 +110,7 @@ static bool apply(const String& json) {
   }
 
   volume = (uint8_t)constrain((int)(doc["volume"] | 80), 1, 100);
+  theme = themeFromKey(doc["theme"] | "block");
 
   JsonVariantConst r = doc["reveal"];
   reveal = {r["enabled"] | true, r["play"] | 0u, r["arm"] | 0u};
@@ -129,7 +146,8 @@ static void saveJson(const String& json, bool pending) {
 }
 
 // Send the whole config, as the page's Save does. kismet bumps the version and
-// answers with what it stored, which becomes the clock's copy.
+// answers with what it stored, which becomes the clock's copy. True when
+// there's nothing left to send (taken, or refused for good).
 static bool push(const String& body) {
   HTTPClient http;
   http.setTimeout(HTTP_TIMEOUT_MS);
@@ -144,6 +162,13 @@ static bool push(const String& body) {
       ok = true;
       Serial.printf("Settings: clock's change sent, version %lu\n", (unsigned long)version);
     }
+  } else if (code >= 400 && code < 500) {
+    // kismet refused it (an older gateway, or a value it doesn't accept).
+    // Retrying won't help, and would block every fetch: drop it, and let the
+    // next fetch put kismet's settings back.
+    saveJson(body, false);
+    ok = true;
+    Serial.printf("Settings: kismet refused the clock's change (%d); dropped\n", code);
   } else {
     Serial.printf("Settings: sending the clock's change failed (%d); will retry\n", code);
   }
@@ -151,7 +176,7 @@ static bool push(const String& body) {
   return ok;
 }
 
-bool change(Mode m, uint8_t level, uint8_t newVolume) {
+bool change(Mode m, uint8_t level, uint8_t newVolume, ThemeId newTheme) {
   JsonDocument doc;
   const String json = cachedJson();
   if (!json.length() || deserializeJson(doc, json)) {
@@ -159,10 +184,12 @@ bool change(Mode m, uint8_t level, uint8_t newVolume) {
     // values until the first fetch replaces them.
     levelFor(m) = level;
     volume = newVolume;
+    theme = newTheme;
     return false;
   }
   doc["brightness"][modeKey(m)] = level;
   doc["volume"] = newVolume;
+  doc["theme"] = themeKey(newTheme);
   String body;
   serializeJson(doc, body);
   apply(body);

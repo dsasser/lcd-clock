@@ -31,11 +31,16 @@ struct RevealSettings {
   uint32_t play, arm;
 };
 
+// The clock faces, by the names the API uses ("block", "ink", ...).
+enum class ThemeId : uint8_t { Block, Ink, Friendly, Space };
+constexpr int THEME_COUNT = 4;
+
 namespace settings {
 
 extern Brightness brightness;
 extern RevealSettings reveal;
 extern uint8_t volume;  // 1-100, for jokes and the reveal message
+extern ThemeId theme;
 extern Force force;
 extern uint32_t version;  // settings version last applied (0 = built-in defaults)
 
@@ -47,6 +52,7 @@ void begin();  // load the cached copy from flash, if any
 void poll(Mode mode, const char* timeSource, bool rtcOk);
 
 const char* modeKey(Mode m);  // "bedtime", etc.: the names the API uses
+const char* themeKey(ThemeId t);  // "block", "ink", "friendly", "space"
 
 uint8_t& levelFor(Mode m);  // that mode's brightness, in `brightness`
 
@@ -54,6 +60,6 @@ uint8_t& levelFor(Mode m);  // that mode's brightness, in `brightness`
 // at once, then sent to kismet (PUT /v1/clock/config, like the page) so both
 // agree. If kismet can't be reached, poll() sends it later. Returns true if
 // kismet has it already.
-bool change(Mode m, uint8_t level, uint8_t newVolume);
+bool change(Mode m, uint8_t level, uint8_t newVolume, ThemeId newTheme);
 
 }  // namespace settings

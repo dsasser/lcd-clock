@@ -13,7 +13,7 @@ constexpr int W = 480, H = 320;
 
 // RGB565, kept uint16_t (LovyanGFX reads uint32_t as 24-bit).
 constexpr uint16_t BG = 0x10A3, PANEL = 0x2124, INK = 0xFFFF, DIM = 0x8C71, GREEN = 0x7EE5, EMPTY = 0x31A6,
-                   RED = 0xD9A6, GEAR = 0x8410;
+                   RED = 0xD9A6;
 
 // The gear: 8 x 8 pixels at scale 3, tucked into the corner. The touch area
 // is bigger than the icon, for fingers.
@@ -29,11 +29,13 @@ struct Box {
   int x, y, w, h;
   bool hit(int32_t px, int32_t py) const { return px >= x && px < x + w && py >= y && py < y + h; }
 };
-// Rows: brightness at y 70, volume at y 150, buttons at y 236.
-constexpr Box B_MINUS{246, 70, 56, 52}, B_PLUS{404, 70, 56, 52};
-constexpr Box V_MINUS{246, 150, 56, 52}, V_PLUS{404, 150, 56, 52};
-constexpr Box RESTART{20, 236, 200, 60}, DONE{260, 236, 200, 60};
-constexpr Box YES{20, 236, 200, 60}, NO{260, 236, 200, 60};  // the restart question
+// Rows: brightness at y 56, volume at y 120, theme at y 184, buttons at y 254.
+constexpr Box B_MINUS{246, 56, 56, 52}, B_PLUS{404, 56, 56, 52};
+constexpr Box V_MINUS{246, 120, 56, 52}, V_PLUS{404, 120, 56, 52};
+constexpr Box T_PREV{246, 184, 56, 52}, T_NEXT{404, 184, 56, 52};
+constexpr Box RESTART{20, 254, 200, 56}, DONE{260, 254, 200, 56};
+constexpr Box YES{20, 254, 200, 56}, NO{260, 254, 200, 56};  // the restart question
+const char* const THEME_NAMES[] = {"BLOCKS", "INK", "FRIENDLY", "SPACE"};
 
 void text(LGFX& lcd, const char* s, int x, int y, int size, uint16_t color, textdatum_t datum = middle_center) {
   lcd.setFont(&fonts::Font0);
@@ -76,27 +78,33 @@ const char* modeLabel(Mode m) {
   }
 }
 
-void drawRows(LGFX& lcd, Mode m, uint8_t level, uint8_t vol) {
-  lcd.fillRect(0, 60, W, 160, BG);
-  text(lcd, "BRIGHTNESS", 20, 88, 3, INK, middle_left);
-  text(lcd, modeLabel(m), 20, 112, 2, DIM, middle_left);
+void drawRows(LGFX& lcd, Mode m, uint8_t level, uint8_t vol, ThemeId th) {
+  lcd.fillRect(0, 50, W, 194, BG);
+  text(lcd, "BRIGHTNESS", 20, 74, 3, INK, middle_left);
+  text(lcd, modeLabel(m), 20, 98, 2, DIM, middle_left);
   button(lcd, B_MINUS, "-", INK);
   button(lcd, B_PLUS, "+", INK);
-  bar(lcd, 70, levelIndex(level) + 1, N_LEVELS);
+  bar(lcd, 56, levelIndex(level) + 1, N_LEVELS);
 
   char v[12];
   snprintf(v, sizeof v, "%d%%", vol);
-  text(lcd, "VOLUME", 20, 168, 3, INK, middle_left);
-  text(lcd, v, 20, 192, 2, DIM, middle_left);
+  text(lcd, "VOLUME", 20, 138, 3, INK, middle_left);
+  text(lcd, v, 20, 162, 2, DIM, middle_left);
   button(lcd, V_MINUS, "-", INK);
   button(lcd, V_PLUS, "+", INK);
-  bar(lcd, 150, (vol + 5) / 10, 10);
+  bar(lcd, 120, (vol + 5) / 10, 10);
+
+  text(lcd, "THEME", 20, 210, 3, INK, middle_left);
+  button(lcd, T_PREV, "<", INK);
+  button(lcd, T_NEXT, ">", INK);
+  text(lcd, THEME_NAMES[(int)th], 353, 210, 2, GREEN);
 }
 
 void drawButtons(LGFX& lcd, bool asking) {
-  lcd.fillRect(0, 226, W, H - 226, BG);
+  lcd.fillRect(0, 244, W, H - 244, BG);
   if (asking) {
-    text(lcd, "RESTART THE CLOCK?", W / 2, 224, 2, INK);
+    lcd.fillRect(0, 184, W, 60, BG);  // the question takes the theme row's place
+    text(lcd, "RESTART THE CLOCK?", W / 2, 214, 3, INK);
     button(lcd, YES, "RESTART", RED);
     button(lcd, NO, "CANCEL", INK);
   } else {
@@ -109,21 +117,23 @@ void drawButtons(LGFX& lcd, bool asking) {
 
 bool gearHit(int32_t x, int32_t y) { return x >= 420 && y >= 260; }
 
-void drawGear(LGFX& lcd) {
+void drawGear(LGFX& lcd, uint16_t color) {
   for (int r = 0; r < 8; r++)
     for (int c = 0; c < 8; c++)
       if (GEAR_ICON[r] & (0x80 >> c))
-        lcd.fillRect(GEAR_X + c * GEAR_SCALE, GEAR_Y + r * GEAR_SCALE, GEAR_SCALE, GEAR_SCALE, GEAR);
+        lcd.fillRect(GEAR_X + c * GEAR_SCALE, GEAR_Y + r * GEAR_SCALE, GEAR_SCALE, GEAR_SCALE, color);
 }
 
 void open(LGFX& lcd, Mode mode) {
   uint8_t level = settings::levelFor(mode);
   uint8_t vol = settings::volume;
+  ThemeId th = settings::theme;
   const uint8_t startLevel = level, startVol = vol;
+  const ThemeId startTheme = th;
 
   lcd.fillScreen(BG);
-  text(lcd, "SETTINGS", W / 2, 30, 3, INK);
-  drawRows(lcd, mode, level, vol);
+  text(lcd, "SETTINGS", W / 2, 26, 3, INK);
+  drawRows(lcd, mode, level, vol, th);
   drawButtons(lcd, false);
 
   bool asking = false, was = true;  // the tap that opened the menu is still down
@@ -145,6 +155,7 @@ void open(LGFX& lcd, Mode mode) {
         }
         if (NO.hit(x, y)) {
           asking = false;
+          drawRows(lcd, mode, level, vol, th);
           drawButtons(lcd, false);
         }
       } else if (RESTART.hit(x, y)) {
@@ -155,13 +166,16 @@ void open(LGFX& lcd, Mode mode) {
       } else {
         const int i = levelIndex(level);
         const uint8_t oldLevel = level, oldVol = vol;
+        const ThemeId oldTheme = th;
+        if (T_PREV.hit(x, y)) th = (ThemeId)(((int)th + THEME_COUNT - 1) % THEME_COUNT);
+        if (T_NEXT.hit(x, y)) th = (ThemeId)(((int)th + 1) % THEME_COUNT);
         if (B_MINUS.hit(x, y) && i > 0) level = LEVELS[i - 1];
         if (B_PLUS.hit(x, y) && i + 1 < N_LEVELS) level = LEVELS[i + 1];
         if (V_MINUS.hit(x, y) && vol > 10) vol = (vol - 1) / 10 * 10;  // 85 -> 80 -> 70
         if (V_PLUS.hit(x, y) && vol < 100) vol = min(100, (vol / 10 + 1) * 10);
         if (level != oldLevel) lcd.setBrightness(level);  // see it right away
         if (vol != oldVol) volumeAt = millis();
-        if (level != oldLevel || vol != oldVol) drawRows(lcd, mode, level, vol);
+        if (level != oldLevel || vol != oldVol || th != oldTheme) drawRows(lcd, mode, level, vol, th);
       }
     }
     // A sample at the new volume, once the taps stop.
@@ -173,8 +187,8 @@ void open(LGFX& lcd, Mode mode) {
   }
   audio::stop();
 
-  if (level != startLevel || vol != startVol) {
-    const bool sent = settings::change(mode, level, vol);
+  if (level != startLevel || vol != startVol || th != startTheme) {
+    const bool sent = settings::change(mode, level, vol, th);
     lcd.fillScreen(BG);
     text(lcd, "SAVED", W / 2, H / 2 - 16, 3, GREEN);
     text(lcd, sent ? "kismet has it too" : "kismet gets it when it's back", W / 2, H / 2 + 20, 2, DIM);
