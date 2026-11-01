@@ -407,6 +407,7 @@ void loop() {
   // Waits for a valid time, so the first heartbeat doesn't report "no time".
   if (timeValid) settings::poll(now.mode.mode, timeSource, rtcPresent);
   if (timeValid) weather::poll();  // every 10 minutes
+  if (timeValid) jokes::poll();    // today's AI joke, every 30 minutes
 
   // 20 passes a second: fast enough to catch quick taps; drawing only happens
   // when something changed, so most passes are just a touch read.
