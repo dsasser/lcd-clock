@@ -48,6 +48,7 @@
 #include "schedule.h"
 #include "secrets.h"
 #include "settings.h"
+#include "weather.h"
 
 // The display object. All drawing calls straight to `lcd` go to the panel
 // over SPI immediately, so the viewer can watch them happen.
@@ -374,6 +375,7 @@ void loop() {
     jokes::play(settings::volume / 100.0f);
   }
   now.talking = audio::busy();
+  if (timeValid) now.wx = weather::at(t);
 
   // The theme redraws only what changed since `last`. A preview change or the
   // first pass redraws everything.
@@ -404,6 +406,7 @@ void loop() {
   // drawing, so a slow kismet only delays the next check, not this minute.
   // Waits for a valid time, so the first heartbeat doesn't report "no time".
   if (timeValid) settings::poll(now.mode.mode, timeSource, rtcPresent);
+  if (timeValid) weather::poll();  // every 10 minutes
 
   // 20 passes a second: fast enough to catch quick taps; drawing only happens
   // when something changed, so most passes are just a touch read.

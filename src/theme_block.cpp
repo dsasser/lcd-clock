@@ -94,6 +94,16 @@ const uint8_t SUN[8] = {0x18, 0x42, 0x3C, 0xBD, 0xBD, 0x3C, 0x42, 0x18};
 const uint8_t SLEEPY_SUN[8] = {0x00, 0x18, 0x42, 0x3C, 0xBD, 0x3C, 0x00, 0x00};
 const uint8_t HORIZON[8] = {0, 0, 0, 0, 0, 0, 0xFF, 0};
 
+// Weather icons: a cloud, plus an accent drawn over it in a second color.
+const uint8_t CLOUD[8] = {0x00, 0x00, 0x0C, 0x6E, 0xFF, 0xFF, 0x7E, 0x00};
+const uint8_t CLOUD_HIGH[8] = {0x0C, 0x6E, 0xFF, 0xFF, 0x7E, 0x00, 0x00, 0x00};  // room for rain below
+const uint8_t CLOUD_LOW[8] = {0x00, 0x00, 0x00, 0x00, 0x0C, 0x3E, 0x7F, 0x7F};   // over the sun's corner
+const uint8_t RAIN[8] = {0, 0, 0, 0, 0, 0x92, 0x49, 0x24};
+const uint8_t SNOW[8] = {0, 0, 0, 0, 0, 0x44, 0x11, 0x44};
+const uint8_t BOLT[8] = {0, 0, 0, 0, 0x0C, 0x18, 0x0C, 0x18};
+const uint8_t FOG[8] = {0, 0xFC, 0, 0x3F, 0, 0xFC, 0, 0x3F};
+const uint8_t DEGREE[8] = {0xE0, 0xA0, 0xE0, 0, 0, 0, 0, 0};  // 3 x 3 ring
+
 void drawIcon(LGFX& lcd, const uint8_t* rows, int x, int y, int scale, uint16_t color) {
   for (int r = 0; r < 8; r++)
     for (int c = 0; c < 8; c++)
@@ -145,16 +155,57 @@ void drawBubble(LGFX& lcd, int x, int y) {
   pixelText(lcd, "HA!", x + 32, y + 15, 2, ink, middle_center);
 }
 
+// Icon and temperature, right-aligned in the top bar. Returns the left edge of
+// what it drew (so the joke bubble can sit beside it), or W if nothing.
+int drawWeather(LGFX& lcd, const Weather& wx, const Palette& p) {
+  if (!wx.valid) return W;
+  constexpr int SCALE = 4, ICON_Y = 12, SH = 3;  // icon pixels, drop shadow offset
+  char temp[6];
+  snprintf(temp, sizeof temp, "%d", wx.tempF);
+  const int degX = W - 16 - 9;                       // the 3 x 3 ring at scale 3
+  const int textRight = degX - 3;
+  const int textLeft = textRight - (int)strlen(temp) * 6 * 3;
+  const int iconX = textLeft - 8 - 8 * SCALE;
+
+  // The icon: a base shape and an accent, each with the label's drop shadow.
+  const uint16_t white = rgb(0xFFFFFF), sun = rgb(0xFFF36B), blue = rgb(0x3A7BD5), grey = rgb(0xD8DEE6);
+  const uint8_t* base = CLOUD;
+  const uint8_t* accent = nullptr;
+  uint16_t baseColor = white, accentColor = white;
+  switch (wx.sky) {
+    case Sky::Sun: base = SUN; baseColor = sun; break;
+    case Sky::PartlyCloudy: base = SUN; baseColor = sun; accent = CLOUD_LOW; break;
+    case Sky::Cloud: break;
+    case Sky::Fog: base = FOG; baseColor = grey; break;
+    case Sky::Rain: base = CLOUD_HIGH; accent = RAIN; accentColor = blue; break;
+    case Sky::Snow: base = CLOUD_HIGH; accent = SNOW; break;
+    case Sky::Storm: base = CLOUD_HIGH; baseColor = grey; accent = BOLT; accentColor = sun; break;
+  }
+  drawIcon(lcd, base, iconX + SH, ICON_Y + SH, SCALE, p.shadow);
+  if (accent) drawIcon(lcd, accent, iconX + SH, ICON_Y + SH, SCALE, p.shadow);
+  drawIcon(lcd, base, iconX, ICON_Y, SCALE, baseColor);
+  if (accent) drawIcon(lcd, accent, iconX, ICON_Y, SCALE, accentColor);
+
+  pixelText(lcd, temp, textRight, 28, 3, p.label, middle_right, SH, p.shadow);
+  drawIcon(lcd, DEGREE, degX + SH, 16 + SH, 3, p.shadow);
+  drawIcon(lcd, DEGREE, degX, 16, 3, p.label);
+  return iconX;
+}
+
 void drawTopBar(LGFX& lcd, const FaceState& s, const Palette& p) {
   lcd.fillRect(0, 0, W, 52, p.bg);
-  if (s.talking) drawBubble(lcd, 330, 6);
+  // Weather on the right of the Day and Good morning screens; the joke bubble
+  // sits just left of it.
+  const bool showWeather = s.mode.mode == Mode::Day || s.mode.mode == Mode::OkToGetUp;
+  const int wxLeft = showWeather ? drawWeather(lcd, s.wx, p) : W;
+  if (s.talking) drawBubble(lcd, min(330, wxLeft - 72), 6);
   char day[4];
   weekday(s, day, sizeof day);
   const int midY = 28;
   switch (s.mode.mode) {
     case Mode::Day:
       pixelText(lcd, day, 16, midY, 3, p.label, middle_left, 3, p.shadow);
-      return;  // weather will go on the right
+      return;
     case Mode::WindDown:
       drawIcon(lcd, MOON, 16, 12, 4, p.label);
       pixelText(lcd, "Get ready for bed", 56, midY, 3, p.label, middle_left);
@@ -171,6 +222,7 @@ void drawTopBar(LGFX& lcd, const FaceState& s, const Palette& p) {
     case Mode::OkToGetUp:
       drawIcon(lcd, SUN, 16, 12, 4, rgb(0xFFF36B));
       pixelText(lcd, "Good morning!", 56, midY, 3, p.label, middle_left);
+      if (s.wx.valid) return;  // the weather takes the weekday's place
       break;
   }
   pixelText(lcd, day, W - 16, midY, 3, p.dim, middle_right);
@@ -256,13 +308,17 @@ class BlockTheme : public Theme {
     }
     const bool newMinute = !prev || prev->local.tm_min != s.local.tm_min ||
                            prev->local.tm_hour != s.local.tm_hour;
-    if (full || prev->local.tm_wday != s.local.tm_wday || prev->talking != s.talking) drawTopBar(lcd, s, p);
+    if (full || prev->local.tm_wday != s.local.tm_wday || prev->talking != s.talking || weatherChanged(*prev, s))
+      drawTopBar(lcd, s, p);
     if (full || newMinute) drawTimeBand(lcd, s, p);
     if (full || newMinute || xpSegments(*prev) != xpSegments(s)) drawBottom(lcd, s, p);
   }
 
  private:
   static int xpSegments(const FaceState& s) { return (int)(s.mode.progress * XP_SEGMENTS); }
+  static bool weatherChanged(const FaceState& a, const FaceState& b) {
+    return a.wx.valid != b.wx.valid || a.wx.tempF != b.wx.tempF || a.wx.sky != b.wx.sky;
+  }
 };
 
 }  // namespace

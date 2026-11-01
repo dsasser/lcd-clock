@@ -7,14 +7,14 @@
 
 #include "display.h"
 #include "schedule.h"
+#include "weather.h"
 
 struct FaceState {
   bool timeValid;   // false until the RTC or NTP has set the clock
   tm local;         // local time, already split into hour, minute, weekday
   ModeInfo mode;    // from modeAt()
   bool talking;     // a joke is playing: show the speech bubble
-  bool hasWeather;  // weather comes later, from kismet
-  int tempF;
+  Weather wx;       // from kismet; wx.valid is false when there's nothing to show
 };
 
 class Theme {
