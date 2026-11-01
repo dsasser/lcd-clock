@@ -18,6 +18,10 @@ uint8_t volume = 80;
 uint32_t version = 0;
 
 constexpr uint32_t POLL_MS = 60 * 1000;
+
+// A change made on the clock that kismet hasn't taken yet (kismet was down).
+// Kept in flash too, so a reboot doesn't lose it.
+static bool pendingPush = false;
 constexpr uint16_t HTTP_TIMEOUT_MS = 3000;
 
 const char* modeKey(Mode m) {
@@ -98,12 +102,82 @@ static bool apply(const String& json) {
   return true;
 }
 
+uint8_t& levelFor(Mode m) {
+  switch (m) {
+    case Mode::WindDown: return brightness.windDown;
+    case Mode::Bedtime: return brightness.bedtime;
+    case Mode::StayInBed: return brightness.stayInBed;
+    case Mode::OkToGetUp: return brightness.okToGetUp;
+    default: return brightness.day;
+  }
+}
+
+static String cachedJson() {
+  Preferences prefs;
+  prefs.begin("clock", false);
+  String s = prefs.isKey("config") ? prefs.getString("config", "") : String();
+  prefs.end();
+  return s;
+}
+
+static void saveJson(const String& json, bool pending) {
+  Preferences prefs;
+  prefs.begin("clock", false);
+  prefs.putString("config", json);
+  prefs.putBool("pending", pending);
+  prefs.end();
+}
+
+// Send the whole config, as the page's Save does. kismet bumps the version and
+// answers with what it stored, which becomes the clock's copy.
+static bool push(const String& body) {
+  HTTPClient http;
+  http.setTimeout(HTTP_TIMEOUT_MS);
+  http.begin(GATEWAY_URL "/v1/clock/config");
+  http.addHeader("Content-Type", "application/json");
+  const int code = http.PUT(body);
+  bool ok = false;
+  if (code == 200) {
+    const String reply = http.getString();
+    if (apply(reply)) {
+      saveJson(reply, false);
+      ok = true;
+      Serial.printf("Settings: clock's change sent, version %lu\n", (unsigned long)version);
+    }
+  } else {
+    Serial.printf("Settings: sending the clock's change failed (%d); will retry\n", code);
+  }
+  http.end();
+  return ok;
+}
+
+bool change(Mode m, uint8_t level, uint8_t newVolume) {
+  JsonDocument doc;
+  const String json = cachedJson();
+  if (!json.length() || deserializeJson(doc, json)) {
+    // Never heard from kismet, so there's nothing to merge into. Use the
+    // values until the first fetch replaces them.
+    levelFor(m) = level;
+    volume = newVolume;
+    return false;
+  }
+  doc["brightness"][modeKey(m)] = level;
+  doc["volume"] = newVolume;
+  String body;
+  serializeJson(doc, body);
+  apply(body);
+  saveJson(body, true);
+  pendingPush = !(WiFi.isConnected() && push(body));
+  return !pendingPush;
+}
+
 void begin() {
   Preferences prefs;
   // Read-write, even just to read: a read-only open of a namespace that doesn't
   // exist yet (first boot) logs an nvs_open error. Read-write creates it.
   prefs.begin("clock", false);
   String cached = prefs.isKey("config") ? prefs.getString("config", "") : String();  // nothing cached until the first save
+  pendingPush = prefs.getBool("pending", false);
   prefs.end();
   if (cached.length() && apply(cached)) {
     Serial.printf("Settings: version %lu from flash\n", (unsigned long)version);
@@ -165,7 +239,10 @@ void poll(Mode mode, const char* timeSource, bool rtcOk) {
   if (done && millis() - last < POLL_MS) return;
   last = millis();
   done = true;
-  fetch();
+  // A change from the clock's screen goes first, so the fetch doesn't undo it.
+  // Still not sent? Skip the fetch too, and try both again next time.
+  if (pendingPush) pendingPush = !push(cachedJson());
+  if (!pendingPush) fetch();
   heartbeat(mode, timeSource, rtcOk);
 }
 

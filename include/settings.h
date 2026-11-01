@@ -48,4 +48,12 @@ void poll(Mode mode, const char* timeSource, bool rtcOk);
 
 const char* modeKey(Mode m);  // "bedtime", etc.: the names the API uses
 
+uint8_t& levelFor(Mode m);  // that mode's brightness, in `brightness`
+
+// A change made on the clock's own settings screen. Applied and saved in flash
+// at once, then sent to kismet (PUT /v1/clock/config, like the page) so both
+// agree. If kismet can't be reached, poll() sends it later. Returns true if
+// kismet has it already.
+bool change(Mode m, uint8_t level, uint8_t newVolume);
+
 }  // namespace settings

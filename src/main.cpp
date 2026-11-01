@@ -43,6 +43,7 @@
 #include "audio.h"
 #include "face.h"
 #include "jokes.h"
+#include "menu.h"
 #include "ota.h"
 #include "reveal.h"
 #include "schedule.h"
@@ -367,9 +368,17 @@ void loop() {
     wasTouching = true;   // the tap that ended the reveal isn't a new press
   }
 
+  // The gear (bottom-right) opens the on-screen settings, on any screen.
+  if (pressEdge && menu::gearHit(tx, ty)) {
+    menu::open(lcd, now.mode.mode);
+    drawn = false;        // redraw the whole face
+    lastBrightness = 0;   // and set the backlight again
+    wasTouching = true;   // the tap that closed the menu isn't a new press
+  }
+
   // Tap for a joke: day screens only, never at night, not while one is playing,
-  // and not in the top-left corner (that's the hidden reveal replay).
-  const bool corner = tx <= 80 && ty <= 80;
+  // and not in the top-left corner (the hidden reveal replay) or on the gear.
+  const bool corner = (tx <= 80 && ty <= 80) || menu::gearHit(tx, ty);
   const Mode jm = now.mode.mode;
   if (!preview && pressEdge && !corner && (jm == Mode::Day || jm == Mode::OkToGetUp) && !audio::busy()) {
     jokes::play(settings::volume / 100.0f);
@@ -398,6 +407,13 @@ void loop() {
                   rtcPresent ? "ok" : "missing", WiFi.isConnected() ? "ok" : "--");
   }
   blockTheme().draw(lcd, now, full ? nullptr : &last);
+  // The face repaints its bottom strip now and then, so put the gear back
+  // once a second (a few dozen tiny rectangles; nothing visible flickers).
+  static uint32_t gearAt = 0;
+  if (full || millis() - gearAt > 1000) {
+    menu::drawGear(lcd);
+    gearAt = millis();
+  }
   last = now;
   drawn = true;
   lastPreview = preview;
