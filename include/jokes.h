@@ -16,8 +16,9 @@ bool play(float volume);  // start a joke; false if there are none
 int count();        // recorded jokes, not counting today's
 
 // Call from loop() once the time is valid. Checks kismet for a new joke every
-// 30 minutes (an unchanged one costs a bodyless 304). Downloading blocks for
-// about a second; skipped while a clip is playing.
+// minute (an unchanged one costs a bodyless 304), so the settings page's
+// "New joke" shows up quickly. Downloading blocks for about a second; skipped
+// while a clip is playing.
 void poll();
 
 }  // namespace jokes

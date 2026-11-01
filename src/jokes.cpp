@@ -20,7 +20,7 @@ static int last = -1;  // index of the last joke played; n = today's AI joke
 constexpr const char* DAILY = "/daily.wav";
 constexpr const char* DAILY_TMP = "/daily.tmp";
 constexpr const char* DAILY_TAG = "/daily.etag";
-constexpr uint32_t DAILY_POLL_MS = 30 * 60 * 1000;
+constexpr uint32_t DAILY_POLL_MS = 60 * 1000;  // a "New joke" from the page arrives within a minute
 constexpr int DAILY_MAX = 320000;  // the gateway's cap too (about 20 s)
 static bool dailyFresh = false;    // arrived since the last tap: play it first
 
