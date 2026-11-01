@@ -17,6 +17,7 @@ struct Weather {
   bool valid;  // false: nothing to show
   int tempF;
   Sky sky;
+  bool day;    // sun up at kismet's location: false shows a moon for clear skies
 };
 
 namespace weather {

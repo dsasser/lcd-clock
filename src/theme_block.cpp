@@ -169,12 +169,16 @@ int drawWeather(LGFX& lcd, const Weather& wx, const Palette& p) {
 
   // The icon: a base shape and an accent, each with the label's drop shadow.
   const uint16_t white = rgb(0xFFFFFF), sun = rgb(0xFFF36B), blue = rgb(0x3A7BD5), grey = rgb(0xD8DEE6);
+  const uint16_t moon = rgb(0xF6F0C0);
+  // After sunset, clear skies get the moon (the Day screen runs into the evening).
+  const uint8_t* clearIcon = wx.day ? SUN : MOON;
+  const uint16_t clearColor = wx.day ? sun : moon;
   const uint8_t* base = CLOUD;
   const uint8_t* accent = nullptr;
   uint16_t baseColor = white, accentColor = white;
   switch (wx.sky) {
-    case Sky::Sun: base = SUN; baseColor = sun; break;
-    case Sky::PartlyCloudy: base = SUN; baseColor = sun; accent = CLOUD_LOW; break;
+    case Sky::Sun: base = clearIcon; baseColor = clearColor; break;
+    case Sky::PartlyCloudy: base = clearIcon; baseColor = clearColor; accent = CLOUD_LOW; break;
     case Sky::Cloud: break;
     case Sky::Fog: base = FOG; baseColor = grey; break;
     case Sky::Rain: base = CLOUD_HIGH; accent = RAIN; accentColor = blue; break;
@@ -317,7 +321,7 @@ class BlockTheme : public Theme {
  private:
   static int xpSegments(const FaceState& s) { return (int)(s.mode.progress * XP_SEGMENTS); }
   static bool weatherChanged(const FaceState& a, const FaceState& b) {
-    return a.wx.valid != b.wx.valid || a.wx.tempF != b.wx.tempF || a.wx.sky != b.wx.sky;
+    return a.wx.valid != b.wx.valid || a.wx.tempF != b.wx.tempF || a.wx.sky != b.wx.sky || a.wx.day != b.wx.day;
   }
 };
 

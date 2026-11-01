@@ -18,6 +18,7 @@ constexpr uint16_t HTTP_TIMEOUT_MS = 3000;
 
 int tempF = 0;
 Sky sky = Sky::Cloud;
+bool day = true;
 int64_t updated = 0;  // UTC seconds of kismet's data; 0 = nothing yet
 
 // kismet's names come from the WMO weather codes (CONDITIONS in the gateway's
@@ -44,6 +45,7 @@ bool fetch() {
       const char* condition = doc["condition"] | "unknown";
       tempF = doc["temp_f"];
       sky = skyFor(condition);
+      day = doc["is_day"] | true;  // missing (older gateway): assume daytime
       updated = doc["updated"];
       ok = true;
       Serial.printf("Weather: %d F, %s%s\n", tempF, condition, doc["stale"] ? " (stale)" : "");
@@ -71,7 +73,7 @@ void poll() {
 }
 
 Weather at(time_t t) {
-  return {updated > 0 && (int64_t)t - updated < MAX_AGE_S, tempF, sky};
+  return {updated > 0 && (int64_t)t - updated < MAX_AGE_S, tempF, sky, day};
 }
 
 }  // namespace weather
