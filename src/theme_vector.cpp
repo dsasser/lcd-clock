@@ -225,11 +225,13 @@ void drawTopBar(LGFX& lcd, const Style& s, const FaceState& st, const Palette& p
     }
   } else {
     modeIcon(lcd, m, 32, midY, p);
-    label(lcd, modeLabel(m), 56, midY, p.label, middle_left);
+    // Good morning screen: the motion greeting, when there is one, replaces the label.
+    const char* text = (m == Mode::OkToGetUp && st.banner[0]) ? st.banner : modeLabel(m);
+    label(lcd, text, 56, midY, p.label, middle_left);
     // Weekday and temperature after the label, quieter, if they fit (the
     // wisteria takes the top-right corner in Night ink at night).
     lcd.setFont(&fonts::FreeSansBold12pt7b);
-    const int x = 56 + lcd.textWidth(modeLabel(m)) + 14;
+    const int x = 56 + lcd.textWidth(text) + 14;
     lcd.setFont(&fonts::FreeSans9pt7b);
     const int need = lcd.textWidth(day) + (st.wx.valid ? 50 : 0);
     const int limit = (s.look == Look::Ink && (m == Mode::Bedtime || m == Mode::WindDown)) ? W - 160 : W - 12;

@@ -11,6 +11,7 @@ constexpr int PIN_LED_B   = 17;
 // ESP32 can put I2C on any pins, so the swap lives here, not in the cable.
 constexpr int PIN_I2C_SDA = 25;
 constexpr int PIN_I2C_SCL = 32;
+constexpr int PIN_PIR     = 35;   // AM312 motion sensor OUT (input-only pin; HIGH = motion)
 
 // ---- Time
 // kismet's chrony. The clock never talks to the internet.
@@ -41,6 +42,17 @@ constexpr uint8_t BRIGHT_OK_TO_GET_UP = 180;
 // drops back to the mode's level.
 constexpr uint8_t BRIGHT_TAP = 90;
 constexpr uint32_t TAP_BOOST_MS = 15000;
+
+// ---- Motion sensor (motion.h). Off until the settings page turns it on.
+// Day screen: after the idle minutes with no motion or touch, the backlight
+// drops to the idle level (0 = off). Motion or a tap wakes it.
+// Good morning screen: the first motion of the morning swaps "Good morning!"
+// for MORNING_GREETING for MORNING_GREETING_MS. Night is left alone.
+constexpr uint32_t MOTION_WARMUP_MS = 60000;  // AM312 settling time after power-on
+constexpr uint8_t MOTION_IDLE_MIN = 10;       // defaults until the page says otherwise
+constexpr uint8_t MOTION_IDLE_LEVEL = 0;
+#define MORNING_GREETING "Hey Logan!"         // fits where "Good morning!" goes
+constexpr uint32_t MORNING_GREETING_MS = 60000;
 
 // ---- Birthday reveal (reveal.cpp)
 #define BIRTHDAY_NAME "LOGAN"

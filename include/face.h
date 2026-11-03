@@ -16,7 +16,8 @@ struct FaceState {
   bool talking;     // a joke is playing: show the speech bubble
   Weather wx;       // from kismet; wx.valid is false when there's nothing to show
   char banner[28];  // Day screen: a countdown or "Happy Halloween!" in place of
-                    // the weekday, or "" (special.h)
+                    // the weekday, or "" (special.h). Good morning screen: the
+                    // motion greeting in place of "Good morning!", or ""
 };
 
 class Theme {

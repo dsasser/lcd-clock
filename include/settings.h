@@ -31,6 +31,15 @@ struct RevealSettings {
   uint32_t play, arm;
 };
 
+// Motion sensor (motion.h). Off by default, so a missing or noisy sensor can't
+// darken the screen until it's been checked.
+struct MotionSettings {
+  bool enabled;
+  uint8_t idleMin;    // Day screen: minutes with no motion or touch before dimming
+  uint8_t idleLevel;  // backlight while idle, 0 = off
+  bool morning;       // greet the first motion on the Good morning screen
+};
+
 // The clock faces, by the names the API uses ("block", "ink", ...).
 enum class ThemeId : uint8_t { Block, Ink, Friendly, Space };
 constexpr int THEME_COUNT = 4;
@@ -39,6 +48,7 @@ namespace settings {
 
 extern Brightness brightness;
 extern RevealSettings reveal;
+extern MotionSettings motion;
 extern uint8_t volume;  // 1-100, for jokes and the reveal message
 extern ThemeId theme;
 extern Force force;

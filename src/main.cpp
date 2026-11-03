@@ -44,6 +44,7 @@
 #include "face.h"
 #include "jokes.h"
 #include "menu.h"
+#include "motion.h"
 #include "ota.h"
 #include "reveal.h"
 #include "schedule.h"
@@ -267,6 +268,7 @@ void setup() {
   audio::begin();   // mounts the clip files and sets up I2S playback
   reveal::begin();  // has the birthday reveal played yet?
   jokes::begin();   // lists /jokes/*.wav
+  motion::begin();  // AM312 on IO35 (does nothing until the page turns it on)
   loadTimeFromRtc();
   settings::begin();  // last settings from flash, so kismet being down doesn't matter
   startNetworkTime();
@@ -280,6 +282,8 @@ void loop() {
   static int lastPreview = 0;
   static uint8_t lastBrightness = 0;
   static uint32_t boostUntil = 0;  // millis() when a tap's brightness boost ends
+  static uint32_t activeAt = 0;    // millis() of the last motion or touch (Day screen dimming)
+  static bool dozing = false;      // the Day screen is dimmed for no motion
 
   // RTC missing (unplugged, or plugged in after boot)? Look again every 30 s.
   static uint32_t lastRtcCheck = 0;
@@ -343,8 +347,14 @@ void loop() {
   static bool wasTouching = false;
   int32_t tx = 0, ty = 0;
   const bool touching = lcd.getTouch(&tx, &ty);
-  const bool pressEdge = touching && !wasTouching;
+  bool pressEdge = touching && !wasTouching;
   wasTouching = touching;
+
+  // Motion and touch both count as "someone's here". A tap that wakes a dozing
+  // screen only wakes it: no joke, gear or corner tap from that press.
+  const bool moved = motion::poll();
+  if (moved || touching) activeAt = millis();
+  if (dozing && pressEdge) pressEdge = false;
 
   // time() = UTC seconds since 1970. localtime_r() applies the TZ rule
   // (including DST) and splits it into hour, minute, weekday, etc.
@@ -376,6 +386,7 @@ void loop() {
     drawn = false;        // redraw the whole face
     lastBrightness = 0;   // and set the backlight again
     wasTouching = true;   // the tap that ended the reveal isn't a new press
+    activeAt = millis();  // someone was just here: don't doze straight after
   }
 
   // The gear (bottom-right) opens the on-screen settings, on any screen.
@@ -384,6 +395,7 @@ void loop() {
     drawn = false;        // redraw the whole face
     lastBrightness = 0;   // and set the backlight again
     wasTouching = true;   // the tap that closed the menu isn't a new press
+    activeAt = millis();
   }
 
   // Tap for a joke: day screens only, never at night, not while one is playing,
@@ -407,6 +419,21 @@ void loop() {
   if (now.timeValid && line[0] && (allDay || (millis() / 8000) % 2))
     strlcpy(now.banner, line, sizeof now.banner);
 
+  // Good morning screen: the first motion of the morning gets a greeting in
+  // place of "Good morning!" for a minute. The countdown banner is Day-only.
+  static int greetedDay = -1;  // tm_yday of the last greeting
+  static uint32_t greetUntil = 0;
+  const MotionSettings& ms = settings::motion;
+  if (now.mode.mode == Mode::OkToGetUp) {
+    now.banner[0] = '\0';
+    if (!preview && ms.enabled && ms.morning && moved && now.local.tm_yday != greetedDay) {
+      greetedDay = now.local.tm_yday;
+      greetUntil = millis() + MORNING_GREETING_MS;
+      Serial.println("Motion: good morning greeting");
+    }
+    if ((int32_t)(greetUntil - millis()) > 0) strlcpy(now.banner, MORNING_GREETING, sizeof now.banner);
+  }
+
   // The theme redraws only what changed since `last`. A preview change, a new
   // theme or the first pass redraws everything.
   static ThemeId lastTheme = settings::theme;
@@ -420,7 +447,12 @@ void loop() {
   if (night && touching) boostUntil = millis() + TAP_BOOST_MS;
   // Subtracting and casting to signed keeps this right when millis() wraps (every 49 days).
   const bool boosted = night && (int32_t)(boostUntil - millis()) > 0;
-  const uint8_t level = boosted ? max(brightnessFor(m), settings::brightness.tap) : brightnessFor(m);
+  uint8_t level = boosted ? max(brightnessFor(m), settings::brightness.tap) : brightnessFor(m);
+  // Day screen with nobody around: dim (or off) until motion or a tap.
+  const bool wasDozing = dozing;
+  dozing = !preview && ms.enabled && m == Mode::Day && millis() - activeAt > ms.idleMin * 60000UL;
+  if (dozing) level = ms.idleLevel;
+  if (dozing != wasDozing) Serial.printf("Motion: screen %s\n", dozing ? "dozing" : "awake");
   if (level != lastBrightness) {
     lcd.setBrightness(level);
     lastBrightness = level;

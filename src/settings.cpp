@@ -7,6 +7,7 @@
 #include <WiFi.h>
 
 #include "config.h"
+#include "motion.h"
 
 namespace settings {
 
@@ -14,6 +15,7 @@ Brightness brightness = {BRIGHT_DAY,         BRIGHT_WIND_DOWN,    BRIGHT_BEDTIME
                          BRIGHT_STAY_IN_BED, BRIGHT_OK_TO_GET_UP, BRIGHT_TAP};
 Force force = {false, Mode::Day, 0};
 RevealSettings reveal = {true, 0, 0};
+MotionSettings motion = {false, MOTION_IDLE_MIN, MOTION_IDLE_LEVEL, true};
 uint8_t volume = 80;
 ThemeId theme = ThemeId::Block;
 uint32_t version = 0;
@@ -114,6 +116,10 @@ static bool apply(const String& json) {
 
   JsonVariantConst r = doc["reveal"];
   reveal = {r["enabled"] | true, r["play"] | 0u, r["arm"] | 0u};
+
+  JsonVariantConst mo = doc["motion"];
+  motion = {mo["enabled"] | false, (uint8_t)constrain((int)(mo["idle_min"] | (int)MOTION_IDLE_MIN), 1, 120),
+            (uint8_t)constrain((int)(mo["idle_level"] | (int)MOTION_IDLE_LEVEL), 0, 255), mo["morning"] | true};
 
   version = doc["version"] | 0;
   return true;
@@ -247,6 +253,9 @@ static void heartbeat(Mode mode, const char* timeSource, bool rtcOk) {
   doc["rssi"] = WiFi.RSSI();
   doc["uptime_s"] = millis() / 1000;
   doc["config_version"] = version;
+  // `::motion` is the sensor (motion.h); plain `motion` here is the settings.
+  doc["motion_events"] = ::motion::events();
+  doc["motion_ago_s"] = ::motion::secondsSince();
   String body;
   serializeJson(doc, body);
 

@@ -235,7 +235,7 @@ void drawTopBar(LGFX& lcd, const FaceState& s, const Palette& p) {
       break;
     case Mode::OkToGetUp:
       drawIcon(lcd, SUN, 16, 12, 4, rgb(0xFFF36B));
-      pixelText(lcd, "Good morning!", 56, midY, 3, p.label, middle_left);
+      pixelText(lcd, s.banner[0] ? s.banner : "Good morning!", 56, midY, 3, p.label, middle_left);  // or the motion greeting
       if (s.wx.valid) return;  // the weather takes the weekday's place
       break;
   }
