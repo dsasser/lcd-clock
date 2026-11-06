@@ -18,7 +18,7 @@ constexpr uint16_t BG = TFT_BLACK, FG = TFT_WHITE, ACCENT = TFT_YELLOW;  // uint
 void setup() {
   Serial.begin(115200);
   lcd.init();
-  lcd.setRotation(1);  // same as the clock
+  lcd.setRotation(ROTATION);  // same as the clock
   lcd.setBrightness(BRIGHTNESS);
   lcd.fillScreen(BG);
 

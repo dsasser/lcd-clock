@@ -42,7 +42,7 @@ static void apply(const Variant& v) {
   pc.rgb_order = v.bgr;
   lcd.panel().config(pc);
   lcd.init();
-  lcd.setRotation(1);
+  lcd.setRotation(3);  // ROTATION in config.h; this target doesn't include it
   lcd.setColorDepth(v.depth);
   lcd.setBrightness(200);
 }

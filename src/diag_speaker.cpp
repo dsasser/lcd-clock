@@ -113,7 +113,7 @@ void setup() {
   Serial.begin(115200);
 
   lcd.init();
-  lcd.setRotation(1);
+  lcd.setRotation(ROTATION);
   lcd.setBrightness(BRIGHTNESS);
   audio::begin();
   delay(500);

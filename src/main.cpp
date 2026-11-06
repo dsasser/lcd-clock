@@ -252,7 +252,7 @@ void setup() {
   // The panel is natively portrait (320x480). Rotation 0-3 turns the
   // coordinate system in 90 degree steps; 1 and 3 are the two landscapes.
   // After this, W=480 and H=320 match what lcd draws to.
-  lcd.setRotation(1);  // landscape. Try 3 if it's upside down in the stand
+  lcd.setRotation(ROTATION);  // landscape, the right way up in the carrier (config.h)
   // The pixels don't make light; an LED backlight behind them does. Brightness
   // is set by PWM: switching the backlight on and off very fast, where 0-255
   // is the fraction of time it's on.

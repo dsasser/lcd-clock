@@ -26,6 +26,10 @@ constexpr bool CLOCK_24H = false;
 
 // ---- Display
 constexpr uint8_t BRIGHTNESS = 200;      // 0-255 backlight PWM, at boot
+// Landscape: 1 or 3 (180 degrees apart). 3 since the fixed carrier orientation
+// (2026-11-03). Touch follows it: the calibration below is in the panel's own
+// coordinates, and LovyanGFX applies the rotation after it.
+constexpr uint8_t ROTATION = 3;
 constexpr bool SHOW_COLOR_TEST = false;  // bring-up: R/G/B bars for 2 s at boot (colors verified 2026-10-21)
 
 // Backlight per mode, 0-255. These are the defaults; the settings page on
@@ -62,7 +66,7 @@ constexpr int BIRTH_MONTH = 11, BIRTH_DAY = 7;
 #define REVEAL_CLIP "/birthday.wav"
 
 // ---- Touch
-// From the touch-cal target (2026-10-25), done in rotation 1 (landscape).
+// From the touch-cal target (2026-10-25). Holds for either landscape rotation (see ROTATION).
 // Re-run it if touches land off target: pio run -e touch-cal -t upload
 // Touches right at the border can read a few pixels past the edge; clamp them.
 constexpr uint16_t TOUCH_CAL[8] = {552, 3777, 402, 331, 3566, 3754, 3576, 346};
