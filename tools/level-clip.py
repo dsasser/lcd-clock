@@ -11,7 +11,11 @@ version, before the drop to 8 bits:
   3. normalize again: the loudest moment just under full scale
   4. gate: the gaps between words go quiet instead of hissing
 
-  python3 tools/level-clip.py in-16bit.wav out-8bit.wav
+  python3 tools/level-clip.py in-16bit.wav out-8bit.wav [volume]
+
+volume (0 to 1, default 1) bakes a volume into the clip. Lowering the volume on
+the clock rounds every 8-bit sample a second time, which costs another bit of
+quality; a clip made at 0.58 and played at 100% sounds like 58% without that.
 
 Standard library only (convert-clip.sh calls it). Input: mono 16-bit WAV.
 """
@@ -28,7 +32,7 @@ PEAK = 0.95
 GATE = 0.02        # after leveling: below this, fade toward silence
 
 
-def main(src: str, dst: str) -> None:
+def main(src: str, dst: str, volume: float = 1.0) -> None:
     with wave.open(src) as w:
         if w.getnchannels() != 1 or w.getsampwidth() != 2:
             sys.exit(f"{src}: need mono 16-bit (convert-clip.sh makes it)")
@@ -64,14 +68,14 @@ def main(src: str, dst: str) -> None:
 
     # 3. Normalize.
     peak = max(abs(s) for s in x) or 1.0
-    gain = PEAK / peak
+    gain = PEAK * volume / peak
     x = [s * gain for s in x]
 
     # 4. Gate on the leveled envelope, with a soft knee so words don't click.
     out = bytearray(len(x))
     for i, s in enumerate(x):
         e = envs[i] * gain
-        g = 1.0 if e >= GATE else (e / GATE) ** 2
+        g = 1.0 if e >= GATE * volume else (e / (GATE * volume)) ** 2
         out[i] = max(0, min(255, round(s * g * 127 + 128)))
 
     with wave.open(dst, "wb") as w:
@@ -84,4 +88,4 @@ def main(src: str, dst: str) -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    main(sys.argv[1], sys.argv[2], float(sys.argv[3]) if len(sys.argv) > 3 else 1.0)
